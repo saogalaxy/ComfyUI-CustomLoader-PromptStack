@@ -65,6 +65,7 @@ def _register():
                 "preview_url": f"/illustrious/preview?kind={kind}&name={quote(name)}" if preview else None,
                 "model_name": meta.get("model_name"),
                 "activation_text": activation,
+                "tags": meta.get("tags") if isinstance(meta.get("tags"), list) else [],
                 "triggers": triggers,
                 "active_trigger": active_trigger,
                 "base_model": meta.get("base_model"),

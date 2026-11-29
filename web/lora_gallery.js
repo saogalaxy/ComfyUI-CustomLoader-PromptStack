@@ -37,6 +37,8 @@ function ensureStyle() {
     .ill-thumb-fallback { display:flex; align-items:center; justify-content:center; color:#666; font-size:10px; text-align:center; }
     .ill-row-name { font-weight:600; word-break:break-word; }
     .ill-row-path { color:#888; font-size:10px; word-break:break-all; }
+    .ill-row-tags { display:flex; gap:3px; flex-wrap:wrap; margin-top:4px; }
+    .ill-tag-chip { padding:2px 5px; border-radius:10px; background:#183044; color:#b8dcff; font-size:9px; line-height:1.3; }
     .ill-strengths { display:flex; gap:6px; align-items:center; margin-top:4px; }
     .ill-strengths input { width:64px; padding:2px 4px; }
     .ill-row textarea { width:100%; min-height:36px; margin-top:4px; padding:4px; resize:vertical; box-sizing:border-box; }
@@ -293,6 +295,9 @@ function renderStack(node) {
       item.trigger_loaded = true;
       commit(node);
     });
+    const tags = document.createElement("div");
+    tags.className = "ill-row-tags";
+    renderTagChips(tags, item.__tags || []);
 
     const saveRow = document.createElement("div");
     saveRow.className = "ill-row-save";
@@ -303,7 +308,8 @@ function renderStack(node) {
     status.className = "ill-save-status";
     const addBtn = actionButton("Add", () => saveRowPreset(node, item, "add", preset, trigger, presetName, status));
     const updateBtn = actionButton("Update", () => saveRowPreset(node, item, "update", preset, trigger, presetName, status));
-    saveRow.append(presetName, addBtn, updateBtn, status);
+    const useTags = actionButton("Add tags to trigger", () => addTagsToTrigger(node, item, trigger, status));
+    saveRow.append(presetName, addBtn, updateBtn, useTags, status);
 
     preset.addEventListener("change", () => {
       const known = (item.__triggers || []).find((entry) => entry.name === preset.value);
@@ -338,11 +344,22 @@ function renderStack(node) {
         });
     });
 
-    body.append(name, path, strengths, preset, trigger, saveRow);
+    body.append(name, path, strengths, preset, trigger, tags, saveRow);
 
     const actions = document.createElement("div");
     actions.className = "ill-row-actions";
     actions.append(
+      actionButton("Open in CivitaiManager", async () => {
+        const bridge = window.__civitaiManagerAPI?.openLibraryAsset;
+        if (typeof bridge !== "function") {
+          status.style.color = "#f99";
+          status.textContent = "CivitaiManager is not loaded";
+          return;
+        }
+        const found = await bridge(item.name);
+        status.style.color = found ? "#9c9" : "#f99";
+        status.textContent = found ? "Opened local LoRA in CivitaiManager" : "LoRA was not found in the Manager library";
+      }),
       actionButton("Up", () => moveItem(node, index, -1)),
       actionButton("Down", () => moveItem(node, index, 1)),
       actionButton("Remove", () => {
@@ -355,8 +372,39 @@ function renderStack(node) {
 
     row.append(enabled, thumb(item.name), body, actions);
     ui.stack.appendChild(row);
-    hydratePresets(node, item, preset, trigger);
+    hydratePresets(node, item, preset, trigger, tags);
   });
+}
+
+function renderTagChips(container, tags) {
+  container.replaceChildren();
+  for (const value of tags || []) {
+    const chip = document.createElement("span");
+    chip.className = "ill-tag-chip";
+    chip.textContent = String(value);
+    container.appendChild(chip);
+  }
+  container.hidden = !container.childElementCount;
+}
+
+function addTagsToTrigger(node, item, trigger, status) {
+  const tags = (item.__tags || []).map((tag) => String(tag || "").trim()).filter(Boolean);
+  if (!tags.length) {
+    status.style.color = "#f99";
+    status.textContent = "No Civitai tags found in this LoRA's sidecar";
+    return;
+  }
+  const current = String(trigger.value || "").trim();
+  const currentLower = current.toLowerCase();
+  const additions = tags.filter((tag) => !currentLower.includes(tag.toLowerCase()));
+  if (additions.length) trigger.value = [current, ...additions].filter(Boolean).join(", ");
+  item.trigger = trigger.value;
+  item.trigger_loaded = true;
+  commit(node);
+  status.style.color = "#9c9";
+  status.textContent = additions.length
+    ? `Added ${additions.length} Civitai tags to the live trigger; use Add or Update to save the preset`
+    : "Civitai tags are already in the trigger";
 }
 
 function labeledNumber(label, value, onChange) {
@@ -397,12 +445,14 @@ function moveItem(node, index, delta) {
   renderStack(node);
 }
 
-async function hydratePresets(node, item, preset, trigger) {
+async function hydratePresets(node, item, preset, trigger, tagsElement) {
   try {
     const data = await infoFor(item.name);
     if (!node.__illStack.includes(item)) return;
     const triggers = data.triggers || [];
     item.__triggers = triggers;
+    item.__tags = Array.isArray(data.tags) ? data.tags : [];
+    renderTagChips(tagsElement, item.__tags);
     const selected = item.preset || data.active_trigger || "default";
     const source = triggers.length ? triggers : [{ name: selected, text: item.trigger || "" }];
     fillPresetOptions(preset, source, selected);

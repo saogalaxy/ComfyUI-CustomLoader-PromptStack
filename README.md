@@ -18,6 +18,8 @@ Custom model loaders that show **preview image + activation/prompt info right on
 
 Any model works; models with sidecars show previews and trigger info, models without just load normally.
 
+The LoRA Gallery reads tags from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Tags appear on the active LoRA row; **Add tags to trigger** appends them to its live activation text. **Open in CivitaiManager** jumps to the matching local LoRA in the Manager Library when CivitaiManager is installed.
+
 ## Example workflow
 
 [`workflows/illustrious-app-mode.json`](workflows/illustrious-app-mode.json) — the App Mode setup from the screenshots below: checkpoint loader with preview panel, LoRA gallery stacking, and prompt stacker feeding the sampler. Import it via the ComfyUI menu (model names in the file are examples; point the loaders at your own files).

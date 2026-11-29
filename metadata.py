@@ -87,7 +87,17 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
         "description": "",
         "base_model": "",
         "trained_words": [],
+        "tags": [],
     }
+
+    def merge_tags(raw: Any) -> None:
+        values = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+        existing = {str(tag).strip().casefold() for tag in info["tags"]}
+        for value in values:
+            tag = str(value or "").strip()
+            if tag and tag.casefold() not in existing:
+                info["tags"].append(tag)
+                existing.add(tag.casefold())
 
     # Compact CM/Forge style .json (activation text)
     j = _load_json(base + ".json")
@@ -98,6 +108,7 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
         info["activation_text"] = str(act).strip()
         desc = j.get("description") or ""
         info["description"] = _strip_html(str(desc))[:800]
+        merge_tags(j.get("tags"))
         if j.get("sd version"):
             info["base_model"] = str(j.get("sd version"))
 
@@ -108,6 +119,7 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
             info["model_name"] = str(api["name"])
         if not info["description"] and api.get("description"):
             info["description"] = _strip_html(str(api["description"]))[:800]
+        merge_tags(api.get("tags"))
         versions = api.get("modelVersions") or []
         if versions:
             v0 = versions[0] or {}
@@ -126,6 +138,7 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
             info["model_name"] = str(cm["ModelName"])
         if not info["description"] and cm.get("ModelDescription"):
             info["description"] = _strip_html(str(cm["ModelDescription"]))[:800]
+        merge_tags(cm.get("Tags") or cm.get("tags"))
 
     return info
 
