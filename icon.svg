@@ -1,9 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-  <rect width="400" height="400" rx="88" fill="#14161a"/>
-  <rect x="52" y="52" width="132" height="132" rx="18" fill="#2f6fdd"/>
-  <rect x="216" y="52" width="132" height="132" rx="18" fill="#2f6fdd" opacity="0.65"/>
-  <rect x="52" y="216" width="132" height="132" rx="18" fill="#2f6fdd" opacity="0.65"/>
-  <rect x="216" y="216" width="132" height="132" rx="18" fill="none" stroke="#2f6fdd" stroke-width="14"/>
-  <circle cx="282" cy="282" r="26" fill="#e8eaee"/>
-  <path d="M262 302l14-18 10 12 8-9 12 15z" fill="#14161a"/>
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#2f6fdd" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#2f6fdd" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" rx="88" fill="#101318"/>
+  <circle cx="200" cy="180" r="150" fill="url(#glow)"/>
+  <g stroke="#0b0e13" stroke-width="4" stroke-linejoin="round">
+    <polygon points="120,150 160,110 270,110 230,150" fill="#7ab3ff"/>
+    <polygon points="230,150 270,110 270,220 230,260" fill="#1d4fa0"/>
+    <rect x="120" y="150" width="110" height="110" fill="#2f6fdd"/>
+  </g>
+  <line x1="44" y1="325" x2="356" y2="325" stroke="#2f6fdd" stroke-width="6" opacity="0.5" stroke-linecap="round"/>
+  <g>
+    <rect x="44" y="303" width="92" height="44" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
+    <rect x="154" y="303" width="92" height="44" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
+    <rect x="264" y="303" width="92" height="44" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
+    <g stroke="#8fc4ff" stroke-width="4" stroke-linecap="round" opacity="0.9">
+      <line x1="62" y1="318" x2="118" y2="318"/>
+      <line x1="62" y1="332" x2="104" y2="332"/>
+      <line x1="172" y1="318" x2="228" y2="318"/>
+      <line x1="172" y1="332" x2="214" y2="332"/>
+      <line x1="282" y1="318" x2="338" y2="318"/>
+      <line x1="282" y1="332" x2="324" y2="332"/>
+    </g>
+  </g>
+  <g fill="#8fc4ff">
+    <path d="M70 66l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/>
+    <path d="M332 70l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+  </g>
 </svg>
