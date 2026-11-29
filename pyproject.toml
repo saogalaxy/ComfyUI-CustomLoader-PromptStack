@@ -1,0 +1,23 @@
+[project]
+name = "ComfyUI-CustomLoader-PromptStack"
+version = "1.0.0"
+description = "Custom model checkpoint/LoRA loaders with on-node previews and activation info, plus a prompt stacker node. Works with any model."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch",
+    "aiohttp",
+    "numpy",
+    "pillow",
+]
+classifiers = [
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+Repository = "https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack"
+"Bug Tracker" = "https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/issues"
+
+[tool.comfy]
+PublisherId = "saogalaxy"
+DisplayName = "Custom Loader + Prompt Stack"

@@ -1,0 +1,676 @@
+import { app } from "/scripts/app.js";
+import { api } from "/scripts/api.js";
+
+const MAX_CARDS = 120;
+let catalogPromise = null;
+let catalog = [];
+const infoCache = new Map();
+
+function hideWidget(widget) {
+  if (!widget || widget.__illHidden) return;
+  widget.__illHidden = true;
+  widget.hidden = true;
+  widget.computeSize = () => [0, -4];
+}
+
+function stackWidget(node) {
+  return (node.widgets || []).find((w) => w.name === "stack");
+}
+
+function ensureStyle() {
+  if (document.getElementById("ill-lora-gallery-style")) return;
+  const style = document.createElement("style");
+  style.id = "ill-lora-gallery-style";
+  style.textContent = `
+    .ill-gal { display:flex; flex-direction:column; gap:6px; width:100%; height:100%; box-sizing:border-box; color:#ddd; font-size:12px; }
+    .ill-gal-bar, .ill-gal-crumbs, .ill-stack-head { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+    .ill-gal input, .ill-gal select, .ill-gal textarea, .ill-gal button { font:inherit; color:#eee; background:#1b1b1b; border:1px solid #333; border-radius:4px; }
+    .ill-gal button { cursor:pointer; padding:3px 8px; }
+    .ill-gal button:hover { border-color:#5ee0c5; }
+    .ill-gal-search { flex:1; min-width:120px; padding:4px 6px; }
+    .ill-gal-status { color:#9aa; font-size:11px; }
+    .ill-stack { display:flex; flex-direction:column; gap:4px; max-height:230px; overflow:auto; }
+    .ill-stack-empty { color:#888; padding:4px 2px; }
+    .ill-row { display:grid; grid-template-columns:22px 44px 1fr auto; gap:6px; align-items:start; padding:4px; background:#141414; border:1px solid #2c2c2c; border-radius:6px; }
+    .ill-row.off { opacity:0.45; }
+    .ill-row img, .ill-thumb-fallback { width:44px; height:58px; object-fit:cover; border-radius:4px; background:#111; }
+    .ill-thumb-fallback { display:flex; align-items:center; justify-content:center; color:#666; font-size:10px; text-align:center; }
+    .ill-row-name { font-weight:600; word-break:break-word; }
+    .ill-row-path { color:#888; font-size:10px; word-break:break-all; }
+    .ill-strengths { display:flex; gap:6px; align-items:center; margin-top:4px; }
+    .ill-strengths input { width:64px; padding:2px 4px; }
+    .ill-row textarea { width:100%; min-height:36px; margin-top:4px; padding:4px; resize:vertical; box-sizing:border-box; }
+    .ill-row select { width:100%; margin-top:4px; padding:2px; }
+    .ill-row-save { display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-top:4px; }
+    .ill-row-save input[type="text"] { flex:1; min-width:70px; padding:2px 4px; }
+    .ill-save-status { font-size:10px; color:#9c9; flex-basis:100%; word-break:break-word; }
+    .ill-row-actions { display:flex; flex-direction:column; gap:3px; }
+    .ill-grid { flex:1; min-height:180px; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+    .ill-folders, .ill-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(108px, 1fr)); gap:6px; align-content:start; }
+    .ill-folder { text-align:left; min-height:42px; background:#1c2430; }
+    .ill-card { padding:0; overflow:hidden; text-align:left; background:#111; display:flex; flex-direction:column; min-height:132px; }
+    .ill-card.ill-on { outline:2px solid #5ee0c5; }
+    .ill-card img { width:100%; height:108px; object-fit:cover; background:#0c0c0c; display:block; }
+    .ill-card-name { padding:4px; font-size:10px; line-height:1.25; max-height:2.6em; overflow:hidden; }
+  `;
+  document.head.appendChild(style);
+}
+
+function readStack(node) {
+  const widget = stackWidget(node);
+  let data = [];
+  try {
+    data = JSON.parse(widget?.value || "[]");
+  } catch {
+    data = [];
+  }
+  if (!Array.isArray(data)) data = [];
+  node.__illStack = data
+    .filter((item) => item && typeof item.name === "string")
+    .map((item) => ({
+      name: item.name.replaceAll("\\", "/"),
+      strength_model: Number(item.strength_model ?? 1),
+      strength_clip: Number(item.strength_clip ?? item.strength_model ?? 1),
+      on: item.on !== false,
+      trigger: item.trigger || "",
+      preset: item.preset || "default",
+      trigger_loaded: Boolean(item.trigger_loaded),
+    }));
+}
+
+function commit(node) {
+  const widget = stackWidget(node);
+  if (!widget) return;
+  widget.value = JSON.stringify(node.__illStack || []);
+}
+
+function previewUrl(name) {
+  return `/illustrious/preview?kind=loras&name=${encodeURIComponent(name)}`;
+}
+
+function thumb(name, className) {
+  const img = document.createElement("img");
+  img.alt = "";
+  img.loading = "lazy";
+  img.src = previewUrl(name);
+  img.addEventListener("error", () => {
+    const fallback = document.createElement("div");
+    fallback.className = className || "ill-thumb-fallback";
+    fallback.textContent = "no preview";
+    img.replaceWith(fallback);
+  });
+  return img;
+}
+
+async function infoFor(name) {
+  if (!infoCache.has(name)) {
+    infoCache.set(
+      name,
+      api
+        .fetchApi(`/illustrious/info?kind=loras&name=${encodeURIComponent(name)}`)
+        .then((res) => res.json())
+    );
+  }
+  return infoCache.get(name);
+}
+
+function fillPresetOptions(select, triggers, selected) {
+  select.replaceChildren();
+  for (const entry of triggers || []) {
+    const option = document.createElement("option");
+    option.value = entry.name;
+    option.textContent = entry.name === "default" ? "default (original)" : entry.name;
+    select.appendChild(option);
+  }
+  if ([...select.options].some((option) => option.value === selected)) select.value = selected;
+}
+
+function patchInfoCache(name, patch) {
+  const existing = infoCache.get(name);
+  if (!existing) return;
+  infoCache.set(
+    name,
+    existing.then((data) => ({ ...data, ...patch })).catch(() => ({ ...patch }))
+  );
+}
+
+async function postTriggerPreset(item, action, preset, text) {
+  const res = await api.fetchApi("/illustrious/trigger", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      kind: "loras",
+      name: item.name,
+      action,
+      preset,
+      activation_text: text ?? "",
+    }),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+async function loadCatalog(force) {
+  if (force) {
+    catalogPromise = null;
+    catalog = [];
+  }
+  if (!catalogPromise) {
+    catalogPromise = api
+      .fetchApi("/illustrious/lora-catalog")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.error) throw new Error(data.error);
+        catalog = data.items || [];
+        return catalog;
+      })
+      .catch((err) => {
+        catalogPromise = null;
+        throw err;
+      });
+  }
+  return catalogPromise;
+}
+
+function childFolders(folder) {
+  const prefix = folder ? `${folder}/` : "";
+  const counts = new Map();
+  for (const item of catalog) {
+    const itemFolder = item.folder || "";
+    if (prefix) {
+      if (itemFolder !== folder && !itemFolder.startsWith(prefix)) continue;
+    }
+    const rest = prefix ? itemFolder.slice(prefix.length) : itemFolder;
+    if (!rest) continue;
+    const child = rest.split("/")[0];
+    counts.set(child, (counts.get(child) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: "base" }));
+}
+
+function filesIn(folder) {
+  return catalog
+    .filter((item) => (item.folder || "") === folder)
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+}
+
+function paintSelection(node) {
+  const names = new Set((node.__illStack || []).map((item) => item.name));
+  node.__illGallery.root.querySelectorAll(".ill-card").forEach((card) => {
+    card.classList.toggle("ill-on", names.has(card.dataset.name));
+  });
+}
+
+function renderCrumbs(node) {
+  const ui = node.__illGallery;
+  ui.crumbs.replaceChildren();
+  const all = document.createElement("button");
+  all.type = "button";
+  all.textContent = "All";
+  all.addEventListener("click", () => {
+    ui.folder = "";
+    ui.search.value = "";
+    ui.query = "";
+    renderGrid(node);
+  });
+  ui.crumbs.appendChild(all);
+  if (!ui.folder) return;
+  const parts = ui.folder.split("/");
+  let path = "";
+  for (const part of parts) {
+    path = path ? `${path}/${part}` : part;
+    const target = path;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = part;
+    button.addEventListener("click", () => {
+      ui.folder = target;
+      ui.search.value = "";
+      ui.query = "";
+      renderGrid(node);
+    });
+    ui.crumbs.appendChild(button);
+  }
+}
+
+function renderStack(node) {
+  const ui = node.__illGallery;
+  const stack = node.__illStack || [];
+  ui.stackHead.textContent = `Stack (${stack.length})`;
+  ui.stack.replaceChildren();
+  if (!stack.length) {
+    const empty = document.createElement("div");
+    empty.className = "ill-stack-empty";
+    empty.textContent = "Click a preview to add that LoRA. Click it again to take it off.";
+    ui.stack.appendChild(empty);
+    return;
+  }
+
+  stack.forEach((item, index) => {
+    const row = document.createElement("div");
+    row.className = item.on ? "ill-row" : "ill-row off";
+
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = item.on;
+    enabled.title = "Apply this LoRA";
+    enabled.addEventListener("change", () => {
+      item.on = enabled.checked;
+      row.className = item.on ? "ill-row" : "ill-row off";
+      commit(node);
+    });
+
+    const body = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "ill-row-name";
+    name.textContent = item.name.split("/").pop().replace(/\.safetensors$/i, "");
+    const path = document.createElement("div");
+    path.className = "ill-row-path";
+    path.textContent = item.name;
+    const strengths = document.createElement("div");
+    strengths.className = "ill-strengths";
+    strengths.append(
+      labeledNumber("model", item.strength_model, (value) => {
+        item.strength_model = value;
+        commit(node);
+      }),
+      labeledNumber("clip", item.strength_clip, (value) => {
+        item.strength_clip = value;
+        commit(node);
+      })
+    );
+    const preset = document.createElement("select");
+    const current = document.createElement("option");
+    current.value = item.preset || "default";
+    current.textContent = item.preset === "default" ? "default (original)" : item.preset || "default (original)";
+    preset.appendChild(current);
+    const trigger = document.createElement("textarea");
+    trigger.value = item.trigger || "";
+    trigger.placeholder = "Trigger words sent out the activation output";
+    trigger.addEventListener("input", () => {
+      item.trigger = trigger.value;
+      item.trigger_loaded = true;
+      commit(node);
+    });
+
+    const saveRow = document.createElement("div");
+    saveRow.className = "ill-row-save";
+    const presetName = document.createElement("input");
+    presetName.type = "text";
+    presetName.placeholder = "name for a new trigger";
+    const status = document.createElement("span");
+    status.className = "ill-save-status";
+    const addBtn = actionButton("Add", () => saveRowPreset(node, item, "add", preset, trigger, presetName, status));
+    const updateBtn = actionButton("Update", () => saveRowPreset(node, item, "update", preset, trigger, presetName, status));
+    saveRow.append(presetName, addBtn, updateBtn, status);
+
+    preset.addEventListener("change", () => {
+      const known = (item.__triggers || []).find((entry) => entry.name === preset.value);
+      item.preset = preset.value;
+      if (known) {
+        item.trigger = known.text || "";
+        item.trigger_loaded = true;
+        trigger.value = item.trigger;
+      }
+      commit(node);
+      status.style.color = "#9c9";
+      status.textContent = "Saving…";
+      postTriggerPreset(item, "select", item.preset, item.trigger)
+        .then((data) => {
+          item.__triggers = data.presets || item.__triggers;
+          item.preset = data.active || item.preset;
+          item.trigger = data.activation_text ?? item.trigger;
+          item.trigger_loaded = true;
+          trigger.value = item.trigger;
+          fillPresetOptions(preset, item.__triggers, item.preset);
+          patchInfoCache(item.name, {
+            triggers: data.presets,
+            active_trigger: data.active,
+            activation_text: data.activation_text,
+          });
+          commit(node);
+          status.textContent = `Using ${item.preset}`;
+        })
+        .catch((err) => {
+          status.style.color = "#f99";
+          status.textContent = String(err);
+        });
+    });
+
+    body.append(name, path, strengths, preset, trigger, saveRow);
+
+    const actions = document.createElement("div");
+    actions.className = "ill-row-actions";
+    actions.append(
+      actionButton("Up", () => moveItem(node, index, -1)),
+      actionButton("Down", () => moveItem(node, index, 1)),
+      actionButton("Remove", () => {
+        node.__illStack.splice(index, 1);
+        commit(node);
+        renderStack(node);
+        paintSelection(node);
+      })
+    );
+
+    row.append(enabled, thumb(item.name), body, actions);
+    ui.stack.appendChild(row);
+    hydratePresets(node, item, preset, trigger);
+  });
+}
+
+function labeledNumber(label, value, onChange) {
+  const wrap = document.createElement("label");
+  wrap.textContent = label;
+  wrap.style.display = "flex";
+  wrap.style.gap = "4px";
+  wrap.style.alignItems = "center";
+  const input = document.createElement("input");
+  input.type = "number";
+  input.step = "0.05";
+  input.min = "-10";
+  input.max = "10";
+  input.value = Number.isFinite(value) ? String(value) : "1";
+  input.addEventListener("input", () => {
+    const next = Number(input.value);
+    if (Number.isFinite(next)) onChange(next);
+  });
+  wrap.appendChild(input);
+  return wrap;
+}
+
+function actionButton(text, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function moveItem(node, index, delta) {
+  const stack = node.__illStack;
+  const next = index + delta;
+  if (next < 0 || next >= stack.length) return;
+  const [item] = stack.splice(index, 1);
+  stack.splice(next, 0, item);
+  commit(node);
+  renderStack(node);
+}
+
+async function hydratePresets(node, item, preset, trigger) {
+  try {
+    const data = await infoFor(item.name);
+    if (!node.__illStack.includes(item)) return;
+    const triggers = data.triggers || [];
+    item.__triggers = triggers;
+    const selected = item.preset || data.active_trigger || "default";
+    const source = triggers.length ? triggers : [{ name: selected, text: item.trigger || "" }];
+    fillPresetOptions(preset, source, selected);
+    if (!item.trigger_loaded && !item.trigger) {
+      item.trigger = data.activation_text || "";
+      item.preset = data.active_trigger || "default";
+      item.trigger_loaded = true;
+      trigger.value = item.trigger;
+      if ([...preset.options].some((option) => option.value === item.preset)) preset.value = item.preset;
+      commit(node);
+    }
+  } catch {
+    /* The row still keeps the trigger saved on the node. */
+  }
+}
+
+async function saveRowPreset(node, item, action, preset, trigger, presetName, status) {
+  const text = trigger.value ?? "";
+  item.trigger = text;
+  item.trigger_loaded = true;
+  commit(node);
+  let name = preset.value;
+  if (action === "add") {
+    name = (presetName.value || "").trim();
+    if (!name) {
+      status.style.color = "#f99";
+      status.textContent = "Type a name, then Add";
+      return;
+    }
+  }
+  status.style.color = "#9c9";
+  status.textContent = "Saving…";
+  try {
+    const data = await postTriggerPreset(item, action, name, text);
+    item.__triggers = data.presets || item.__triggers || [];
+    item.preset = data.active || item.preset;
+    item.trigger = data.activation_text ?? text;
+    item.trigger_loaded = true;
+    trigger.value = item.trigger;
+    fillPresetOptions(preset, item.__triggers, item.preset);
+    patchInfoCache(item.name, {
+      triggers: data.presets,
+      active_trigger: data.active,
+      activation_text: data.activation_text,
+    });
+    commit(node);
+    if (action === "add") {
+      presetName.value = "";
+      status.textContent = `Added ${item.preset}. default is unchanged`;
+    } else {
+      status.textContent = `Updated ${item.preset}`;
+    }
+  } catch (err) {
+    status.style.color = "#f99";
+    status.textContent = String(err);
+  }
+}
+
+function renderGrid(node) {
+  const ui = node.__illGallery;
+  ui.grid.replaceChildren();
+  renderCrumbs(node);
+  if (!catalog.length) {
+    ui.status.textContent = "No LoRAs in the model folders.";
+    return;
+  }
+
+  const query = ui.query.trim().toLowerCase();
+  if (query) {
+    const matches = catalog.filter(
+      (item) => item.name.toLowerCase().includes(query) || item.label.toLowerCase().includes(query)
+    );
+    ui.status.textContent = matches.length > MAX_CARDS
+      ? `Showing ${MAX_CARDS} of ${matches.length}`
+      : `${matches.length} match${matches.length === 1 ? "" : "es"}`;
+    const cards = document.createElement("div");
+    cards.className = "ill-cards";
+    for (const item of matches.slice(0, MAX_CARDS)) cards.appendChild(cardButton(node, item));
+    ui.grid.appendChild(cards);
+    paintSelection(node);
+    return;
+  }
+
+  const folders = childFolders(ui.folder);
+  const files = filesIn(ui.folder);
+  ui.status.textContent = `${catalog.length} LoRAs`;
+  if (folders.length) {
+    const folderRow = document.createElement("div");
+    folderRow.className = "ill-folders";
+    for (const [name, count] of folders) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ill-folder";
+      button.textContent = `${name}  ${count}`;
+      button.addEventListener("click", () => {
+        ui.folder = ui.folder ? `${ui.folder}/${name}` : name;
+        renderGrid(node);
+      });
+      folderRow.appendChild(button);
+    }
+    ui.grid.appendChild(folderRow);
+  }
+  const shown = files.slice(0, MAX_CARDS);
+  if (files.length > MAX_CARDS) {
+    ui.status.textContent = `Showing ${MAX_CARDS} of ${files.length} in this folder`;
+  }
+  const cards = document.createElement("div");
+  cards.className = "ill-cards";
+  for (const item of shown) cards.appendChild(cardButton(node, item));
+  ui.grid.appendChild(cards);
+  paintSelection(node);
+}
+
+function cardButton(node, item) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ill-card";
+  button.dataset.name = item.name;
+  button.title = item.name;
+  const img = document.createElement("img");
+  img.alt = item.label;
+  img.loading = "lazy";
+  img.src = previewUrl(item.name);
+  img.addEventListener("error", () => {
+    img.removeAttribute("src");
+    img.style.display = "none";
+  });
+  const label = document.createElement("div");
+  label.className = "ill-card-name";
+  label.textContent = item.label;
+  button.append(img, label);
+  button.addEventListener("click", () => toggleLora(node, item.name));
+  return button;
+}
+
+function toggleLora(node, name) {
+  const stack = node.__illStack || (node.__illStack = []);
+  const index = stack.findIndex((item) => item.name === name);
+  if (index >= 0) {
+    stack.splice(index, 1);
+    commit(node);
+    renderStack(node);
+    paintSelection(node);
+    return;
+  }
+  const item = {
+    name,
+    strength_model: 1,
+    strength_clip: 1,
+    on: true,
+    trigger: "",
+    preset: "default",
+    trigger_loaded: false,
+  };
+  stack.push(item);
+  commit(node);
+  renderStack(node);
+  paintSelection(node);
+}
+
+function fit(node) {
+  const open = node.__illGallery?.open !== false;
+  const height = open ? 640 : 250;
+  const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
+  if (dom) dom.computeSize = () => [node.size[0], height];
+  node.setSize([Math.max(node.size[0], 500), height + 70]);
+}
+
+function attachGallery(node) {
+  if (node.__illGallery) return;
+  ensureStyle();
+  hideWidget(stackWidget(node));
+  readStack(node);
+
+  const root = document.createElement("div");
+  root.className = "ill-gal";
+  root.__illNode = node;
+  root.addEventListener("pointerdown", (event) => event.stopPropagation());
+
+  const bar = document.createElement("div");
+  bar.className = "ill-gal-bar";
+  const search = document.createElement("input");
+  search.className = "ill-gal-search";
+  search.type = "search";
+  search.placeholder = "Filter by name";
+  const refresh = actionButton("Refresh", () => {
+    ui.status.textContent = "Refreshing…";
+    loadCatalog(true)
+      .then(() => renderGrid(node))
+      .catch((err) => {
+        ui.status.textContent = String(err);
+      });
+  });
+  const toggle = actionButton("Hide gallery", () => {
+    ui.open = !ui.open;
+    ui.grid.style.display = ui.open ? "flex" : "none";
+    ui.crumbs.style.display = ui.open ? "flex" : "none";
+    toggle.textContent = ui.open ? "Hide gallery" : "Show gallery";
+    fit(node);
+  });
+  const status = document.createElement("div");
+  status.className = "ill-gal-status";
+  status.textContent = "Loading LoRAs…";
+  bar.append(search, refresh, toggle, status);
+
+  const stackHead = document.createElement("div");
+  stackHead.className = "ill-stack-head";
+  const stack = document.createElement("div");
+  stack.className = "ill-stack";
+  const crumbs = document.createElement("div");
+  crumbs.className = "ill-gal-crumbs";
+  const grid = document.createElement("div");
+  grid.className = "ill-grid";
+
+  root.append(bar, stackHead, stack, crumbs, grid);
+  node.addDOMWidget("ill_lora_gallery", "ILLGALLERY", root, {
+    serialize: false,
+    hideOnZoom: false,
+    getMinHeight: () => (node.__illGallery?.open === false ? 250 : 640),
+  });
+
+  const ui = {
+    root,
+    search,
+    status,
+    stackHead,
+    stack,
+    crumbs,
+    grid,
+    folder: "",
+    query: "",
+    open: true,
+  };
+  node.__illGallery = ui;
+  let searchTimer = 0;
+  search.addEventListener("input", () => {
+    ui.query = search.value;
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => renderGrid(node), 160);
+  });
+  renderStack(node);
+  fit(node);
+  loadCatalog(false)
+    .then(() => renderGrid(node))
+    .catch((err) => {
+      status.textContent = String(err);
+    });
+}
+
+app.registerExtension({
+  name: "IllustriousLoaders.LoraGallery",
+  async beforeRegisterNodeDef(nodeType, nodeData) {
+    if (nodeData.name !== "IllustriousLoraGallery") return;
+    const onCreated = nodeType.prototype.onNodeCreated;
+    const onConfigured = nodeType.prototype.onConfigure;
+    nodeType.prototype.onNodeCreated = function () {
+      const result = onCreated?.apply(this, arguments);
+      attachGallery(this);
+      return result;
+    };
+    nodeType.prototype.onConfigure = function (info) {
+      const result = onConfigured?.apply(this, arguments);
+      if (this.__illGallery) {
+        readStack(this);
+        renderStack(this);
+        paintSelection(this);
+      }
+      return result;
+    };
+  },
+});
