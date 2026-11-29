@@ -7,7 +7,7 @@ Custom model loaders that show **preview image + activation/prompt info right on
 - **Illustrious Checkpoint Loader** — loads a checkpoint, with `preview` (IMAGE) and `info` (STRING) outputs from the sidecar files.
 - **Illustrious LoRA Loader** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
 - **Illustrious LoRA Gallery** — card grid of your LoRA folders. Click a preview to stack that LoRA, click again to remove it. Each stacked LoRA keeps its own model strength, clip strength, and trigger; `activation` joins the stacked triggers.
-- **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them. The `prompt` output joins the stack with your chosen separator. The library is saved in ComfyUI's user folder.
+- **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). The `prompt` output joins the stack with your chosen separator. The library is saved in ComfyUI's user folder.
 - **Illustrious Model Info** — read a checkpoint/LoRA preview + activation + info text without loading weights.
 
 ## Sidecars (read from next to each model file)

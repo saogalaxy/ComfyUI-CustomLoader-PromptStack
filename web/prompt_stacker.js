@@ -203,6 +203,7 @@ function renderStack(node) {
     actions.append(
       smallButton("Up", () => moveItem(node, index, -1)),
       smallButton("Down", () => moveItem(node, index, 1)),
+      smallButton("Save", () => saveStackItem(node, item)),
       smallButton("Remove", () => {
         node.__illPromptStack.splice(index, 1);
         commit(node);
@@ -241,6 +242,66 @@ function togglePrompt(node, prompt) {
   commit(node);
   renderStack(node);
   paintSelection(node);
+}
+
+async function saveStackItem(node, item) {
+  const status = node.__illPrompts?.status;
+  try {
+    await loadLibrary(true);
+    const existing = library.prompts.find((prompt) => prompt.id === item.id);
+    const knownIds = new Set(library.prompts.map((prompt) => prompt.id));
+    const body = existing
+      ? {
+          action: "update_prompt",
+          id: existing.id,
+          name: existing.name,
+          text: String(item.text || "").trim(),
+          group: existing.group || "",
+          tags: existing.tags || [],
+        }
+      : {
+          action: "add_prompt",
+          name: String(item.name || "Saved prompt").trim(),
+          text: String(item.text || "").trim(),
+          group: node.__illPrompts?.folder || "",
+          tags: [],
+        };
+    if (!body.name || !body.text) {
+      if (status) {
+        status.style.color = "#f99";
+        status.textContent = "Prompt title and text are required";
+      }
+      return;
+    }
+    const data = await postAction(body);
+    if (data.error) {
+      if (status) {
+        status.style.color = "#f99";
+        status.textContent = data.error;
+      }
+      return;
+    }
+    if (!existing) {
+      const saved = (data.prompts || []).find(
+        (prompt) => !knownIds.has(prompt.id) && prompt.name === body.name && prompt.text === body.text
+      );
+      if (saved) {
+        item.id = saved.id;
+        commit(node);
+      }
+    }
+    renderStack(node);
+    renderLibrary(node);
+    if (status) {
+      status.style.color = "#9c9";
+      status.textContent = existing ? "Saved changes to prompt library" : "Added to prompt library";
+    }
+  } catch (error) {
+    if (status) {
+      status.style.color = "#f99";
+      status.textContent = String(error?.message || error);
+    }
+  }
 }
 
 // External API for other extensions (e.g. CivitaiManager photo prompts).
@@ -641,6 +702,19 @@ function attach(node) {
         refreshMounted();
         status.style.color = "#9c9";
         status.textContent = "Group removed. Its prompts moved up one level.";
+      }
+    }),
+    smallButton("Refresh", async () => {
+      status.style.color = "";
+      status.textContent = "Refreshing saved prompts…";
+      try {
+        await loadLibrary(true);
+        refreshMounted();
+        status.style.color = "#9c9";
+        status.textContent = "Saved prompts refreshed";
+      } catch (error) {
+        status.style.color = "#f99";
+        status.textContent = String(error?.message || error);
       }
     }),
     smallButton("Hide library", () => {
