@@ -1,17 +1,40 @@
-﻿# ComfyUI Illustrious Loaders
+﻿# ComfyUI Custom Loader + Prompt Stack
 
-Custom loaders that show **preview image + activation/prompt info** on the node.
+Custom model loaders that show **preview image + activation/prompt info right on the node**, plus a prompt stacker node. Built around Illustrious-style sidecars, but loads **any model** ComfyUI supports.
 
-## Nodes
-- **Illustrious Checkpoint Loader (preview + info)**
-- **Illustrious LoRA Loader (preview + activation)** — one LoRA, with the preview and trigger presets on the node. Outputs `activation` STRING you can concat into prompts.
-- **Illustrious LoRA Gallery** — card grid of the same LoRA folders. Click a preview to stack that LoRA, click again to remove it. Each stacked LoRA has its own model strength, clip strength, and trigger. `activation` joins the stacked triggers.
-- **Illustrious Prompt Stacker** — its own node. Browse text prompts in a group tree, filter them by tags, and click to stack them. The `prompt` output joins the stack. The library is saved in ComfyUI's user folder.
+## Nodes (`illustrious` category)
 
-## Sidecars (already on your F: models)
-- `model.preview.png` / `.preview.jpeg`
-- `model.json` with `activation text`
-- `model.api_info.json` / `model.cm-info.json`
+- **Illustrious Checkpoint Loader** — loads a checkpoint, with `preview` (IMAGE) and `info` (STRING) outputs from the sidecar files.
+- **Illustrious LoRA Loader** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
+- **Illustrious LoRA Gallery** — card grid of your LoRA folders. Click a preview to stack that LoRA, click again to remove it. Each stacked LoRA keeps its own model strength, clip strength, and trigger; `activation` joins the stacked triggers.
+- **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them. The `prompt` output joins the stack with your chosen separator. The library is saved in ComfyUI's user folder.
+- **Illustrious Model Info** — read a checkpoint/LoRA preview + activation + info text without loading weights.
+
+## Sidecars (read from next to each model file)
+
+- `model.preview.png` / `.preview.jpeg` — card and node previews
+- `model.json` with `activation text` — trigger words (also reads `trained_words`)
+- `model.api_info.json` / `model.cm-info.json` — Civitai metadata fallback
+
+Any model works; models with sidecars show previews and trigger info, models without just load normally.
+
+## Example workflow
+
+[`workflows/illustrious-app-mode.json`](workflows/illustrious-app-mode.json) — the App Mode setup from the screenshots below: checkpoint loader with preview panel, LoRA gallery stacking, and prompt stacker feeding the sampler. Import it via the ComfyUI menu (model names in the file are examples; point the loaders at your own files).
+
+## Screenshots
+
+![App Mode checkpoint panel with preview](img/app-mode-checkpoint.png)
+![App Mode LoRA gallery with stacked LoRAs](img/app-mode-lora-gallery.png)
+![LoRA gallery grid on the canvas](img/lora-gallery-grid.png)
+![Single LoRA loader node with preview and trigger](img/lora-loader-node.png)
+![Prompt stacker node](img/prompt-stacker-node.png)
+
+## Install
+
+- **ComfyUI Manager / registry**: search `Custom Loader + Prompt Stack` (once published).
+- **Manual**: copy this folder into `ComfyUI/custom_nodes/`, restart ComfyUI.
 
 ## Restart
-Restart Comfy Desktop after install so the custom node + web panel load.
+
+Restart ComfyUI after install so the custom nodes and web panels load.
