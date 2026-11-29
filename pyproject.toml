@@ -1,6 +1,6 @@
 [project]
 name = "ComfyUI-CustomLoader-PromptStack"
-version = "1.0.4"
+version = "1.0.5"
 description = "Custom model checkpoint/LoRA loaders with on-node previews and activation info, plus a prompt stacker node. Works with any model."
 readme = "README.md"
 license = { file = "LICENSE" }
