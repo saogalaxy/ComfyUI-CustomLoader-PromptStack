@@ -243,6 +243,36 @@ function togglePrompt(node, prompt) {
   paintSelection(node);
 }
 
+// External API for other extensions (e.g. CivitaiManager photo prompts).
+// Goes through the same read/commit/render cycle as the built-in UI so the
+// entry shows up immediately and survives the next interaction.
+function pushStackEntry(node, entry) {
+  if (!node) return false;
+  if (!Array.isArray(node.__illPromptStack)) readStack(node);
+  const stack = node.__illPromptStack;
+  const clean = {
+    id: String(entry?.id || `external-${Date.now()}`),
+    name: String(entry?.name || "prompt").slice(0, 120),
+    text: String(entry?.text || ""),
+    on: entry?.on !== false,
+  };
+  if (!clean.text.trim()) return false;
+  const existing = stack.findIndex((item) => item && item.id === clean.id);
+  if (existing >= 0) stack[existing] = clean;
+  else stack.push(clean);
+  commit(node);
+  if (node.__illPrompts) {
+    renderStack(node);
+    paintSelection(node);
+  }
+  return true;
+}
+
+window.__illPromptStackAPI = Object.assign(window.__illPromptStackAPI || {}, {
+  pushStackEntry,
+  stackWidget,
+});
+
 function renderCrumbs(node) {
   const ui = node.__illPrompts;
   ui.crumbs.replaceChildren();
