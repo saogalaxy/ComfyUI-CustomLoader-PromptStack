@@ -32,7 +32,7 @@ Any model works; models with sidecars show previews and trigger info, models wit
 
 ## Install
 
-- **ComfyUI Manager / registry**: search `Custom Loader + Prompt Stack` (once published).
+- **ComfyUI Manager / registry**: search `Node Gallery + Prompt Stack` (once published).
 - **Manual**: copy this folder into `ComfyUI/custom_nodes/`, restart ComfyUI.
 
 ## Restart

@@ -1,6 +1,6 @@
 [project]
 name = "ComfyUI-CustomLoader-PromptStack"
-version = "1.0.1"
+version = "1.0.2"
 description = "Custom model checkpoint/LoRA loaders with on-node previews and activation info, plus a prompt stacker node. Works with any model."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -21,4 +21,4 @@ Repository = "https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack"
 
 [tool.comfy]
 PublisherId = "saogalaxy"
-DisplayName = "Custom Loader + Prompt Stack"
+DisplayName = "Node Gallery + Prompt Stack"
