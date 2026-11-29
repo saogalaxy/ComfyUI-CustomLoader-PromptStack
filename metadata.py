@@ -99,6 +99,15 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
                 info["tags"].append(tag)
                 existing.add(tag.casefold())
 
+    def merge_trained_words(raw: Any) -> None:
+        if not isinstance(raw, list):
+            return
+        words = list(dict.fromkeys(str(word).strip() for word in raw if str(word or "").strip()))
+        if words and not info["trained_words"]:
+            info["trained_words"] = words
+        if words and not info["activation_text"]:
+            info["activation_text"] = ", ".join(words)
+
     # Compact CM/Forge style .json (activation text)
     j = _load_json(base + ".json")
     if j:
@@ -109,6 +118,9 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
         desc = j.get("description") or ""
         info["description"] = _strip_html(str(desc))[:800]
         merge_tags(j.get("tags"))
+        merge_trained_words(j.get("trained_words") or j.get("trainedWords"))
+        version_data = j.get("version") if isinstance(j.get("version"), dict) else {}
+        merge_trained_words(version_data.get("trainedWords"))
         if j.get("sd version"):
             info["base_model"] = str(j.get("sd version"))
 
@@ -124,10 +136,7 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
         if versions:
             v0 = versions[0] or {}
             words = v0.get("trainedWords") or []
-            if isinstance(words, list):
-                info["trained_words"] = [str(w) for w in words]
-                if not info["activation_text"] and words:
-                    info["activation_text"] = ", ".join(str(w) for w in words)
+            merge_trained_words(words)
             if v0.get("baseModel"):
                 info["base_model"] = str(v0["baseModel"])
 
@@ -139,6 +148,7 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
         if not info["description"] and cm.get("ModelDescription"):
             info["description"] = _strip_html(str(cm["ModelDescription"]))[:800]
         merge_tags(cm.get("Tags") or cm.get("tags"))
+        merge_trained_words(cm.get("TrainedWords") or cm.get("trained_words"))
 
     return info
 
