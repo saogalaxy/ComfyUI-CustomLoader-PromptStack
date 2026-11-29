@@ -1,33 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
   <defs>
-    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
-      <stop offset="0%" stop-color="#2f6fdd" stop-opacity="0.35"/>
+    <radialGradient id="glow" cx="42%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#2f6fdd" stop-opacity="0.32"/>
       <stop offset="100%" stop-color="#2f6fdd" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="400" height="400" rx="88" fill="#101318"/>
-  <circle cx="200" cy="180" r="150" fill="url(#glow)"/>
-  <g stroke="#0b0e13" stroke-width="4" stroke-linejoin="round">
-    <polygon points="120,150 160,110 270,110 230,150" fill="#7ab3ff"/>
-    <polygon points="230,150 270,110 270,220 230,260" fill="#1d4fa0"/>
-    <rect x="120" y="150" width="110" height="110" fill="#2f6fdd"/>
-  </g>
-  <line x1="44" y1="325" x2="356" y2="325" stroke="#2f6fdd" stroke-width="6" opacity="0.5" stroke-linecap="round"/>
+  <circle cx="170" cy="180" r="150" fill="url(#glow)"/>
   <g>
-    <rect x="44" y="303" width="92" height="44" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
-    <rect x="154" y="303" width="92" height="44" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
-    <rect x="264" y="303" width="92" height="44" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
+    <rect x="48" y="70" width="180" height="200" rx="20" fill="#1a2230" stroke="#2f6fdd" stroke-width="5"/>
+    <circle cx="108" cy="132" r="22" fill="#8fc4ff"/>
+    <polygon points="60,250 122,164 162,214 188,180 216,216 216,250" fill="#2f6fdd"/>
+    <polygon points="162,214 188,180 216,216 216,250 176,250" fill="#1d4fa0"/>
+    <rect x="60" y="246" width="156" height="12" rx="6" fill="#2f6fdd" opacity="0.55"/>
+  </g>
+  <line x1="228" y1="170" x2="252" y2="170" stroke="#2f6fdd" stroke-width="6" opacity="0.6" stroke-linecap="round"/>
+  <g>
+    <rect x="252" y="76" width="104" height="52" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
+    <rect x="252" y="148" width="104" height="52" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
+    <rect x="252" y="220" width="104" height="52" rx="12" fill="#1a2230" stroke="#8fc4ff" stroke-width="3"/>
     <g stroke="#8fc4ff" stroke-width="4" stroke-linecap="round" opacity="0.9">
-      <line x1="62" y1="318" x2="118" y2="318"/>
-      <line x1="62" y1="332" x2="104" y2="332"/>
-      <line x1="172" y1="318" x2="228" y2="318"/>
-      <line x1="172" y1="332" x2="214" y2="332"/>
-      <line x1="282" y1="318" x2="338" y2="318"/>
-      <line x1="282" y1="332" x2="324" y2="332"/>
+      <line x1="266" y1="92" x2="342" y2="92"/>
+      <line x1="266" y1="106" x2="322" y2="106"/>
+      <line x1="266" y1="164" x2="342" y2="164"/>
+      <line x1="266" y1="178" x2="322" y2="178"/>
+      <line x1="266" y1="236" x2="342" y2="236"/>
+      <line x1="266" y1="250" x2="322" y2="250"/>
     </g>
   </g>
   <g fill="#8fc4ff">
-    <path d="M70 66l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/>
-    <path d="M332 70l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+    <path d="M66 300l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/>
+    <path d="M330 296l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
   </g>
 </svg>
