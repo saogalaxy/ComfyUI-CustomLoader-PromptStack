@@ -22,3 +22,5 @@ Repository = "https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack"
 [tool.comfy]
 PublisherId = "saogalaxy"
 DisplayName = "Node Gallery + Prompt Stack"
+Icon = "https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/icon.svg"
+Banner = "https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/banner.svg"

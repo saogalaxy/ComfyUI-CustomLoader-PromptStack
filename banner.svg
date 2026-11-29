@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 450">
+  <rect width="1050" height="450" fill="#14161a"/>
+  <g opacity="0.9">
+    <rect x="80" y="90" width="150" height="150" rx="20" fill="#2f6fdd"/>
+    <rect x="258" y="90" width="150" height="150" rx="20" fill="#2f6fdd" opacity="0.6"/>
+    <rect x="80" y="268" width="150" height="150" rx="20" fill="#2f6fdd" opacity="0.6"/>
+    <rect x="258" y="268" width="150" height="150" rx="20" fill="none" stroke="#2f6fdd" stroke-width="14"/>
+  </g>
+  <text x="470" y="205" font-family="Arial, sans-serif" font-size="72" font-weight="bold" fill="#e8eaee">Node Gallery</text>
+  <text x="472" y="275" font-family="Arial, sans-serif" font-size="44" fill="#9aa2ad">Custom loaders + prompt stacker for ComfyUI</text>
+  <text x="472" y="335" font-family="Arial, sans-serif" font-size="32" fill="#5aa9ff">saogalaxy</text>
+</svg>
