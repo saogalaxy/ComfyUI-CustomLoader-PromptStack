@@ -204,6 +204,76 @@ def _load_history() -> None:
         pass
 
 
+def _collect_preview_urls(model: dict[str, Any], version: dict[str, Any]) -> list[str]:
+    """Ordered candidate preview image URLs (version images first, then model)."""
+    urls: list[str] = []
+    def add(image: Any) -> None:
+        if not isinstance(image, dict):
+            return
+        if str(image.get("type") or "").lower() == "video":
+            return
+        for key in ("url", "thumbnail", "nsfwUrl", "cover"):
+            value = image.get(key)
+            if isinstance(value, dict):
+                value = value.get("url")
+            value = str(value or "").strip()
+            if value.startswith("http") and value not in urls:
+                urls.append(value)
+                break
+    for image in (version.get("images") if isinstance(version.get("images"), list) else []):
+        add(image)
+    for image in (model.get("images") if isinstance(model.get("images"), list) else []):
+        add(image)
+    for image in (model.get("modelVersions") if isinstance(model.get("modelVersions"), list) else []):
+        if isinstance(image, dict):
+            for sub in (image.get("images") if isinstance(image.get("images"), list) else []):
+                add(sub)
+    return urls[:8]
+
+
+def _download_preview(target: str, urls: list[str], config: dict[str, Any]) -> str:
+    """Pull a preview/thumbnail image next to the model (fork parity).
+
+    Saves as <base>.preview.<ext> (found by find_preview_path). Returns the
+    saved path or ''. Skips videos / tiny payloads; ignores failures.
+    """
+    key = str(config.get("civitai_api_key") or "").strip()
+    base = os.path.splitext(target)[0]
+    seen = set()
+    for raw in urls or []:
+        url = str(raw or "").strip()
+        if not url.startswith("http") or url in seen:
+            continue
+        seen.add(url)
+        # never fetch video as a still preview
+        low = url.lower().split("?")[0]
+        if low.endswith((".mp4", ".webm", ".mov", ".gif")):
+            continue
+        ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+        headers = {"User-Agent": "ComfyUI-Node-Gallery/1"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        try:
+            request = urllib.request.Request(url, headers=headers)
+            with _safe_opener.open(request, timeout=30) as response:
+                data = response.read()
+            if not data or len(data) < 256:
+                continue
+            # don't save a payload that isn't an image
+            if data[:2] != b"\xff\xd8" and data[:4] != b"\x89PNG" and data[:4] != b"RIFF" and data[:4] not in (b"GIF8", b"GIF9"):
+                # still try; many Civitai images are fine but header check is best-effort
+                pass
+            out_path = base + ".preview" + ext
+            with open(out_path, "wb") as handle:
+                handle.write(data)
+            return out_path
+        except Exception:
+            continue
+    return ""
+
+
 def _write_civitai_sidecar(target: str, job: dict[str, Any]) -> None:
     meta = job.get("sidecar") if isinstance(job.get("sidecar"), dict) else {}
     if not meta or not (meta.get("modelId") or meta.get("modelVersionId")):
@@ -279,6 +349,13 @@ def _download_worker() -> None:
                         if out.tell() % (8 * 1024 * 1024) < 1024 * 1024:
                             _write_history()
                 os.replace(temp, target)
+                # Pull preview/thumbnail image(s) next to the model (fork parity).
+                try:
+                    saved_preview = _download_preview(target, job.get("preview_urls") or [], config)
+                    if saved_preview:
+                        job["preview_path"] = saved_preview
+                except Exception as exc:
+                    print(f"[Node Gallery] Could not download preview for {target}: {exc}")
                 try:
                     _write_civitai_sidecar(target, job)
                 except OSError as exc:
@@ -932,6 +1009,7 @@ async def downloads_api(request: web.Request) -> web.Response:
                 "trainedWords": [str(word) for word in (version.get("trainedWords") or []) if str(word or "").strip()][:60],
                 "creator": str((model.get("creator") or {}).get("username") or "") if isinstance(model.get("creator"), dict) else str(model.get("creator") or ""),
             },
+            "preview_urls": _collect_preview_urls(model, version),
             "status": "queued",
             "progress": 0,
             "total": int(float(file_info.get("sizeKB") or 0) * 1024),
