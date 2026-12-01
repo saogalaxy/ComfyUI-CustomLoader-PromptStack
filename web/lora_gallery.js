@@ -37,6 +37,18 @@ function ensureStyle() {
     .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
     .ill-launcher-strength input[type="number"] { width:42px; min-width:0; padding:1px 2px; font-size:9px; }
     .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; }
+    .ill-launcher-prompt-bar { display:flex; align-items:center; gap:5px; }
+    .ill-launcher-prompt-bar button { flex:0 0 auto; }
+    .ill-launcher-prompt-status { min-width:0; overflow:hidden; color:#9aa2ad; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+    .ill-launcher-prompt-panel { display:flex; flex-direction:column; min-height:0; max-height:190px; overflow:hidden; border:1px solid #303a47; border-radius:6px; background:#141820; }
+    .ill-launcher-prompt-panel[hidden] { display:none !important; }
+    .ill-launcher-prompt-search { width:100%; padding:5px 7px; border:0 !important; border-bottom:1px solid #303a47 !important; border-radius:0 !important; }
+    .ill-launcher-prompt-tree { min-height:0; overflow:auto; padding:4px; }
+    .ill-prompt-tree-row { display:flex; align-items:center; gap:4px; min-width:0; }
+    .ill-prompt-tree-group { width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent !important; border-color:transparent !important; }
+    .ill-prompt-tree-group:hover, .ill-prompt-tree-prompt:hover { background:#28313d !important; }
+    .ill-prompt-tree-prompt { display:block; width:100%; min-width:0; padding:5px 7px !important; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; background:transparent !important; border-color:transparent !important; font-size:10px !important; }
+    .ill-prompt-tree-path { flex:0 0 auto; color:#8290a1; font-size:9px; }
     .ill-gal-hidden-host { display:none !important; }
     .ill-gal-overlay { position:fixed; inset:0; z-index:10020; display:flex; align-items:center; justify-content:center; padding:2vh 2vw; box-sizing:border-box; background:rgba(0,0,0,.72); backdrop-filter:blur(4px); }
     .ill-gal-dialog { display:flex; flex-direction:column; width:min(1580px,97vw); height:min(960px,96vh); min-height:0; overflow:hidden; border:1px solid #39414d; border-radius:12px; background:#15181d; color:#e4e8ee; box-shadow:0 24px 80px rgba(0,0,0,.7); }
@@ -1064,10 +1076,123 @@ function toggleLora(node, name) {
 }
 
 function fit(node) {
-  const height = 265;
+  const height = node.__illGallery?.promptBrowserOpen ? 470 : 265;
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];
   node.setSize([Math.max(node.size[0], 420), height + 40]);
+}
+
+async function loadCompactPromptLibrary(node, force = false) {
+  const ui = node.__illGallery;
+  ui.promptStatus.textContent = "Loading saved prompts…";
+  try {
+    const bridge = window.__illPromptStackAPI;
+    const library = typeof bridge?.getLibrary === "function"
+      ? await bridge.getLibrary(force)
+      : await api.fetchApi("/illustrious/prompts").then((response) => response.json());
+    if (library?.error) throw new Error(library.error);
+    ui.promptLibrary = {
+      groups: Array.isArray(library?.groups) ? library.groups : [],
+      prompts: Array.isArray(library?.prompts) ? library.prompts : [],
+    };
+    ui.promptStatus.textContent = `${ui.promptLibrary.prompts.length} saved prompts`;
+    renderCompactPromptTree(node);
+  } catch (error) {
+    ui.promptStatus.textContent = `Could not load prompt library: ${String(error?.message || error)}`;
+    ui.promptTree.replaceChildren();
+  }
+}
+
+function renderCompactPromptTree(node) {
+  const ui = node.__illGallery;
+  if (!ui?.promptTree) return;
+  ui.promptTree.replaceChildren();
+  const library = ui.promptLibrary || { groups: [], prompts: [] };
+  const query = String(ui.promptQuery || "").trim().toLowerCase();
+  const groupPath = (group) => {
+    const names = [];
+    const seen = new Set();
+    let current = group;
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      names.unshift(current.name);
+      current = library.groups.find((item) => item.id === current.parent);
+    }
+    return names.join(" / ");
+  };
+  const addPrompt = (prompt, path = "") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ill-prompt-tree-prompt";
+    button.textContent = `${prompt.name}${path ? `  ·  ${path}` : ""}`;
+    button.title = prompt.text || prompt.name;
+    button.addEventListener("click", () => {
+      const stacker = (app.graph?._nodes || []).find((item) => item?.type === "IllustriousPromptStacker");
+      const push = window.__illPromptStackAPI?.pushStackEntry;
+      if (!stacker || typeof push !== "function") {
+        ui.promptStatus.textContent = "Add an Illustrious Prompt Stacker node to the workflow first";
+        return;
+      }
+      const added = push(stacker, { id: prompt.id, name: prompt.name, text: prompt.text, on: true });
+      ui.promptStatus.textContent = added ? `Added “${prompt.name}” to the Prompt Stacker` : "Could not add that prompt";
+    });
+    ui.promptTree.appendChild(button);
+  };
+
+  if (query) {
+    const matches = library.prompts.filter((prompt) =>
+      [prompt.name, prompt.text, ...(prompt.tags || []), groupPath(library.groups.find((group) => group.id === prompt.group))]
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
+    );
+    for (const prompt of matches) addPrompt(prompt, groupPath(library.groups.find((group) => group.id === prompt.group)));
+    if (!matches.length) ui.promptTree.textContent = "No prompts match this filter.";
+    return;
+  }
+
+  const promptsIn = (groupId) => library.prompts.filter((prompt) => String(prompt.group || "") === String(groupId || ""));
+  for (const prompt of promptsIn("")) addPrompt(prompt);
+  const drawGroups = (parentId, depth = 0) => {
+    const groups = library.groups
+      .filter((group) => String(group.parent || "") === String(parentId || ""))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    for (const group of groups) {
+      const groupRow = document.createElement("div");
+      groupRow.className = "ill-prompt-tree-row";
+      groupRow.style.paddingLeft = `${Math.min(depth, 4) * 10}px`;
+      const children = library.groups.some((item) => item.parent === group.id);
+      const directCount = promptsIn(group.id).length;
+      const expand = actionButton(ui.promptExpandedGroups[group.id] ? "▾" : "▸", () => {
+        ui.promptExpandedGroups[group.id] = !ui.promptExpandedGroups[group.id];
+        renderCompactPromptTree(node);
+      });
+      expand.className = "ill-folder-expand";
+      if (!children && !directCount) expand.style.visibility = "hidden";
+      const select = actionButton(`${group.name} (${directCount})`, () => {
+        ui.promptExpandedGroups[group.id] = !ui.promptExpandedGroups[group.id];
+        renderCompactPromptTree(node);
+      });
+      select.className = "ill-prompt-tree-group";
+      select.title = groupPath(group);
+      groupRow.append(expand, select);
+      ui.promptTree.appendChild(groupRow);
+      if (ui.promptExpandedGroups[group.id]) {
+        for (const prompt of promptsIn(group.id)) addPrompt(prompt, "");
+        drawGroups(group.id, depth + 1);
+      }
+    }
+  };
+  drawGroups("");
+}
+
+function toggleCompactPromptBrowser(node) {
+  const ui = node.__illGallery;
+  ui.promptBrowserOpen = !ui.promptBrowserOpen;
+  ui.promptPanel.hidden = !ui.promptBrowserOpen;
+  ui.promptToggle.textContent = ui.promptBrowserOpen ? "Hide Prompt Builder" : "Prompt Builder";
+  fit(node);
+  if (ui.promptBrowserOpen) void loadCompactPromptLibrary(node, false);
 }
 
 function closeGalleryOverlay(node) {
@@ -1130,7 +1255,24 @@ function attachGallery(node) {
   launcherSummary.className = "ill-gal-launcher-summary";
   const launcherStack = document.createElement("div");
   launcherStack.className = "ill-gal-launcher-stack";
-  nodeRoot.append(openButton, launcherSummary, launcherStack);
+  const promptBar = document.createElement("div");
+  promptBar.className = "ill-launcher-prompt-bar";
+  const promptToggle = actionButton("Prompt Builder", () => toggleCompactPromptBrowser(node));
+  const promptStatus = document.createElement("div");
+  promptStatus.className = "ill-launcher-prompt-status";
+  const promptRefresh = actionButton("Refresh", () => void loadCompactPromptLibrary(node, true));
+  promptBar.append(promptToggle, promptRefresh, promptStatus);
+  const promptPanel = document.createElement("div");
+  promptPanel.className = "ill-launcher-prompt-panel";
+  promptPanel.hidden = true;
+  const promptSearch = document.createElement("input");
+  promptSearch.className = "ill-launcher-prompt-search";
+  promptSearch.type = "search";
+  promptSearch.placeholder = "Filter saved prompts";
+  const promptTree = document.createElement("div");
+  promptTree.className = "ill-launcher-prompt-tree";
+  promptPanel.append(promptSearch, promptTree);
+  nodeRoot.append(openButton, launcherSummary, launcherStack, promptBar, promptPanel);
 
   const hiddenHost = document.createElement("div");
   hiddenHost.className = "ill-gal-hidden-host";
@@ -1210,6 +1352,17 @@ function attachGallery(node) {
     hiddenHost,
     launcherSummary,
     launcherStack,
+    promptBar,
+    promptToggle,
+    promptStatus,
+    promptRefresh,
+    promptPanel,
+    promptSearch,
+    promptTree,
+    promptBrowserOpen: false,
+    promptQuery: "",
+    promptLibrary: { groups: [], prompts: [] },
+    promptExpandedGroups: {},
     overlay: null,
     localMode,
     discoverMode,
@@ -1235,6 +1388,10 @@ function attachGallery(node) {
   };
   node.__illGallery = ui;
   localMode.classList.add("ill-mode-active");
+  promptSearch.addEventListener("input", () => {
+    ui.promptQuery = promptSearch.value;
+    renderCompactPromptTree(node);
+  });
   let searchTimer = 0;
   search.addEventListener("input", () => {
     if (ui.mode === "discover") ui.discoverQuery = search.value;
