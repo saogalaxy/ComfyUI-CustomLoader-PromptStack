@@ -14,7 +14,18 @@ function hideWidget(widget) {
 }
 
 function stackWidget(node) {
-  return (node.widgets || []).find((w) => w.name === "stack");
+  const name = node?.type === "IllustriousCombinedStacker" ? "lora_stack" : "stack";
+  return (node.widgets || []).find((w) => w.name === name);
+}
+
+function promptStackWidget(node) {
+  if (node?.type !== "IllustriousCombinedStacker") return null;
+  return (node.widgets || []).find((w) => w.name === "prompt_stack");
+}
+
+function promptSeparatorWidget(node) {
+  if (node?.type !== "IllustriousCombinedStacker") return null;
+  return (node.widgets || []).find((w) => w.name === "prompt_separator");
 }
 
 function ensureStyle() {
@@ -44,6 +55,14 @@ function ensureStyle() {
     .ill-launcher-prompt-panel[hidden] { display:none !important; }
     .ill-launcher-prompt-search { width:100%; padding:5px 7px; border:0 !important; border-bottom:1px solid #303a47 !important; border-radius:0 !important; }
     .ill-launcher-prompt-tree { min-height:0; overflow:auto; padding:4px; }
+    .ill-launcher-prompt-stack { display:flex; flex-direction:column; gap:4px; max-height:145px; overflow:auto; }
+    .ill-launcher-prompt-stack-head { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 7px; border-bottom:1px solid #303a47; color:#d5deeb; font-size:10px; }
+    .ill-launcher-separator { width:auto !important; max-width:100px; padding:2px 4px !important; font-size:10px !important; }
+    .ill-launcher-prompt-row { display:grid; grid-template-columns:16px minmax(0,1fr) 24px; align-items:start; gap:5px; padding:5px; border:1px solid #303640; border-radius:5px; background:#1b2028; }
+    .ill-launcher-prompt-row.off { opacity:.5; }
+    .ill-launcher-prompt-body { display:flex; flex-direction:column; gap:3px; min-width:0; }
+    .ill-launcher-prompt-body strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+    .ill-launcher-prompt-body textarea { width:100%; min-height:34px; padding:4px; resize:vertical; font-size:10px; }
     .ill-prompt-tree-row { display:flex; align-items:center; gap:4px; min-width:0; }
     .ill-prompt-tree-group { width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent !important; border-color:transparent !important; }
     .ill-prompt-tree-group:hover, .ill-prompt-tree-prompt:hover { background:#28313d !important; }
@@ -146,6 +165,29 @@ function commit(node) {
   const widget = stackWidget(node);
   if (!widget) return;
   widget.value = JSON.stringify(node.__illStack || []);
+}
+
+function readCombinedPromptStack(node) {
+  const widget = promptStackWidget(node);
+  let items = [];
+  try {
+    items = JSON.parse(widget?.value || "[]");
+  } catch {
+    items = [];
+  }
+  node.__illPromptStack = (Array.isArray(items) ? items : [])
+    .filter((item) => item && (item.id || item.text))
+    .map((item) => ({
+      id: String(item.id || ""),
+      name: String(item.name || "prompt"),
+      text: String(item.text || ""),
+      on: item.on !== false,
+    }));
+}
+
+function commitCombinedPromptStack(node) {
+  const widget = promptStackWidget(node);
+  if (widget) widget.value = JSON.stringify(node.__illPromptStack || []);
 }
 
 function previewUrl(name) {
@@ -308,6 +350,7 @@ function renderStack(node) {
       : "No LoRAs stacked";
   }
   renderLauncherStack(node);
+  renderLauncherPromptStack(node);
   ui.stack.replaceChildren();
   if (!stack.length) {
     const empty = document.createElement("div");
@@ -488,6 +531,67 @@ function renderLauncherStack(node) {
     });
     remove.className = "ill-launcher-remove";
     row.append(enabled, image, body, remove);
+    host.appendChild(row);
+  }
+}
+
+function renderLauncherPromptStack(node) {
+  const ui = node.__illGallery;
+  const host = ui?.launcherPromptStack;
+  if (!host || !ui.combined) return;
+  const prompts = Array.isArray(node.__illPromptStack) ? node.__illPromptStack : [];
+  host.replaceChildren();
+  const header = document.createElement("div");
+  header.className = "ill-launcher-prompt-stack-head";
+  const title = document.createElement("strong");
+  title.textContent = `Prompt Stack (${prompts.length})`;
+  const separator = document.createElement("select");
+  separator.className = "ill-launcher-separator";
+  for (const [value, label] of [["comma", "comma"], ["newline", "newline"], ["space", "space"]]) {
+    separator.appendChild(new Option(label, value));
+  }
+  const separatorWidget = promptSeparatorWidget(node);
+  separator.value = separatorWidget?.value || "comma";
+  separator.addEventListener("change", () => {
+    if (separatorWidget) separatorWidget.value = separator.value;
+    node.setDirtyCanvas?.(true, true);
+  });
+  header.append(title, separator);
+  host.appendChild(header);
+  for (const [index, item] of prompts.entries()) {
+    const row = document.createElement("div");
+    row.className = item.on ? "ill-launcher-prompt-row" : "ill-launcher-prompt-row off";
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = item.on;
+    enabled.title = "Include this prompt";
+    enabled.addEventListener("change", () => {
+      item.on = enabled.checked;
+      commitCombinedPromptStack(node);
+      renderLauncherPromptStack(node);
+      node.setDirtyCanvas?.(true, true);
+    });
+    const body = document.createElement("div");
+    body.className = "ill-launcher-prompt-body";
+    const name = document.createElement("strong");
+    name.textContent = item.name || "prompt";
+    const text = document.createElement("textarea");
+    text.value = item.text || "";
+    text.addEventListener("input", () => {
+      item.text = text.value;
+      commitCombinedPromptStack(node);
+      node.setDirtyCanvas?.(true, true);
+    });
+    body.append(name, text);
+    const remove = actionButton("×", () => {
+      node.__illPromptStack.splice(index, 1);
+      commitCombinedPromptStack(node);
+      renderLauncherPromptStack(node);
+      renderCompactPromptTree(node);
+      node.setDirtyCanvas?.(true, true);
+    });
+    remove.className = "ill-launcher-remove";
+    row.append(enabled, body, remove);
     host.appendChild(row);
   }
 }
@@ -1076,7 +1180,7 @@ function toggleLora(node, name) {
 }
 
 function fit(node) {
-  const height = node.__illGallery?.promptBrowserOpen ? 470 : 265;
+  const height = node.__illGallery?.promptBrowserOpen ? 610 : node.type === "IllustriousCombinedStacker" ? 460 : 265;
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];
   node.setSize([Math.max(node.size[0], 420), height + 40]);
@@ -1127,13 +1231,16 @@ function renderCompactPromptTree(node) {
     button.textContent = `${prompt.name}${path ? `  ·  ${path}` : ""}`;
     button.title = prompt.text || prompt.name;
     button.addEventListener("click", () => {
-      const stacker = (app.graph?._nodes || []).find((item) => item?.type === "IllustriousPromptStacker");
+      const stacker = ui.combined
+        ? node
+        : (app.graph?._nodes || []).find((item) => item?.type === "IllustriousPromptStacker" || item?.type === "IllustriousCombinedStacker");
       const push = window.__illPromptStackAPI?.pushStackEntry;
       if (!stacker || typeof push !== "function") {
-        ui.promptStatus.textContent = "Add an Illustrious Prompt Stacker node to the workflow first";
+        ui.promptStatus.textContent = "Add an Illustrious Prompt Stacker or Combined Stack Builder node first";
         return;
       }
       const added = push(stacker, { id: prompt.id, name: prompt.name, text: prompt.text, on: true });
+      if (ui.combined && added) renderLauncherPromptStack(node);
       ui.promptStatus.textContent = added ? `Added “${prompt.name}” to the Prompt Stacker` : "Could not add that prompt";
     });
     ui.promptTree.appendChild(button);
@@ -1255,6 +1362,9 @@ function attachGallery(node) {
   launcherSummary.className = "ill-gal-launcher-summary";
   const launcherStack = document.createElement("div");
   launcherStack.className = "ill-gal-launcher-stack";
+  const launcherPromptStack = document.createElement("div");
+  launcherPromptStack.className = "ill-launcher-prompt-stack";
+  launcherPromptStack.hidden = node.type !== "IllustriousCombinedStacker";
   const promptBar = document.createElement("div");
   promptBar.className = "ill-launcher-prompt-bar";
   const promptToggle = actionButton("Prompt Builder", () => toggleCompactPromptBrowser(node));
@@ -1272,7 +1382,7 @@ function attachGallery(node) {
   const promptTree = document.createElement("div");
   promptTree.className = "ill-launcher-prompt-tree";
   promptPanel.append(promptSearch, promptTree);
-  nodeRoot.append(openButton, launcherSummary, launcherStack, promptBar, promptPanel);
+  nodeRoot.append(openButton, launcherSummary, launcherStack, launcherPromptStack, promptBar, promptPanel);
 
   const hiddenHost = document.createElement("div");
   hiddenHost.className = "ill-gal-hidden-host";
@@ -1280,6 +1390,11 @@ function attachGallery(node) {
   root.className = "ill-gal";
   root.__illNode = node;
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
+  const combined = node.type === "IllustriousCombinedStacker";
+  if (combined) {
+    hideWidget(promptStackWidget(node));
+    hideWidget(promptSeparatorWidget(node));
+  }
 
   const bar = document.createElement("div");
   bar.className = "ill-gal-bar";
@@ -1363,6 +1478,8 @@ function attachGallery(node) {
     promptQuery: "",
     promptLibrary: { groups: [], prompts: [] },
     promptExpandedGroups: {},
+    combined,
+    launcherPromptStack,
     overlay: null,
     localMode,
     discoverMode,
@@ -1387,6 +1504,10 @@ function attachGallery(node) {
     open: true,
   };
   node.__illGallery = ui;
+  if (combined) {
+    readCombinedPromptStack(node);
+    renderLauncherPromptStack(node);
+  }
   localMode.classList.add("ill-mode-active");
   promptSearch.addEventListener("input", () => {
     ui.promptQuery = promptSearch.value;
@@ -1418,7 +1539,7 @@ function attachGallery(node) {
 app.registerExtension({
   name: "IllustriousLoaders.LoraGallery",
   async beforeRegisterNodeDef(nodeType, nodeData) {
-    if (nodeData.name !== "IllustriousLoraGallery") return;
+    if (!["IllustriousLoraGallery", "IllustriousCombinedStacker"].includes(nodeData.name)) return;
     const onCreated = nodeType.prototype.onNodeCreated;
     const onConfigured = nodeType.prototype.onConfigure;
     nodeType.prototype.onNodeCreated = function () {
@@ -1430,10 +1551,21 @@ app.registerExtension({
       const result = onConfigured?.apply(this, arguments);
       if (this.__illGallery) {
         readStack(this);
+        if (this.type === "IllustriousCombinedStacker") readCombinedPromptStack(this);
         renderStack(this);
+        if (this.type === "IllustriousCombinedStacker") renderLauncherPromptStack(this);
         paintSelection(this);
       }
       return result;
     };
+  },
+});
+
+window.__illGalleryAPI = Object.assign(window.__illGalleryAPI || {}, {
+  refreshPromptStack(node) {
+    if (!node?.__illGallery || node.type !== "IllustriousCombinedStacker") return false;
+    readCombinedPromptStack(node);
+    renderLauncherPromptStack(node);
+    return true;
   },
 });

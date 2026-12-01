@@ -197,6 +197,48 @@ class IllustriousLoraGallery:
         return (model, clip, ", ".join(activations), info)
 
 
+class IllustriousCombinedStacker:
+    """One node for the live LoRA gallery stack and saved prompt stack."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model": ("MODEL",),
+                "clip": ("CLIP",),
+                "lora_stack": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "[]",
+                        "dynamicPrompts": False,
+                        "tooltip": "LoRAs selected in the combined gallery.",
+                    },
+                ),
+                "prompt_separator": (["comma", "newline", "space"],),
+                "prompt_stack": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "[]",
+                        "dynamicPrompts": False,
+                        "tooltip": "Saved prompts selected in the combined gallery.",
+                    },
+                ),
+            }
+        }
+
+    RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("model", "clip", "activation", "info", "prompt")
+    FUNCTION = "apply"
+    CATEGORY = "illustrious"
+
+    def apply(self, model, clip, lora_stack="[]", prompt_separator="comma", prompt_stack="[]"):
+        model, clip, activation, info = IllustriousLoraGallery().load(model, clip, lora_stack)
+        prompt = join_prompt_stack(prompt_stack, prompt_separator)
+        return (model, clip, activation, info, prompt)
+
+
 class IllustriousPromptStacker:
     """Stack saved text prompts from a group tree into one prompt string."""
 
@@ -261,6 +303,7 @@ NODE_CLASS_MAPPINGS = {
     "IllustriousCheckpointLoader": IllustriousCheckpointLoader,
     "IllustriousLoraLoader": IllustriousLoraLoader,
     "IllustriousLoraGallery": IllustriousLoraGallery,
+    "IllustriousCombinedStacker": IllustriousCombinedStacker,
     "IllustriousPromptStacker": IllustriousPromptStacker,
     "IllustriousModelInfo": IllustriousModelInfo,
 }
@@ -269,6 +312,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "IllustriousCheckpointLoader": "Illustrious Checkpoint Loader (preview + info)",
     "IllustriousLoraLoader": "Illustrious LoRA Loader (preview + info)",
     "IllustriousLoraGallery": "Illustrious LoRA Gallery",
+    "IllustriousCombinedStacker": "Illustrious Combined Stack Builder",
     "IllustriousPromptStacker": "Illustrious Prompt Stacker",
     "IllustriousModelInfo": "Illustrious Model Info",
 }
