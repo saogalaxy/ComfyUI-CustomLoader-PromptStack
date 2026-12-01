@@ -189,6 +189,7 @@ class GalleryApp {
     this.localBase = this.prefs.localBase || "";
     this.localTag = this.prefs.localTag || "";
     this.localFolder = this.prefs.localFolder || "";
+    this.expandedFolders = (this.prefs.expandedFolders && typeof this.prefs.expandedFolders === "object") ? { ...this.prefs.expandedFolders } : {};
     this.favoriteFolder = this.prefs.favoriteFolder || "";
     this.mutedCreators = Array.isArray(this.prefs.mutedCreators) ? this.prefs.mutedCreators : [];
     this.revealed = new Set();
@@ -386,6 +387,7 @@ class GalleryApp {
       localBase: this.localBase,
       localTag: this.localTag,
       localFolder: this.localFolder,
+      expandedFolders: this.expandedFolders,
       favoriteFolder: this.favoriteFolder,
       mutedCreators: this.mutedCreators,
     });
@@ -742,17 +744,49 @@ class GalleryApp {
       }, this.localFolder === "/" ? "ng-folder active" : "ng-folder");
       wrap.appendChild(root);
     }
-    for (const path of [...folders.keys()].sort((a, b) => a.localeCompare(b))) {
-      const depth = path.split("/").length - 1;
-      const row = button(path.split("/").pop(), () => {
+    // Collapsible hierarchical folder tree (fork parity): default collapsed,
+    // expand/collapse carets, children shown only under expanded ancestors.
+    const children = new Map();
+    for (const path of folders.keys()) {
+      const slash = path.lastIndexOf("/");
+      const parent = slash >= 0 ? path.slice(0, slash) : "";
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(path);
+    }
+    for (const list of children.values()) list.sort((a, b) => a.localeCompare(b));
+    const expanded = this.expandedFolders || {};
+    const renderNode = (path, depth) => {
+      const kids = children.get(path) || [];
+      const hasChildren = kids.length > 0;
+      const isExpanded = expanded[path] === true;
+      const row = el("div", "ng-folder-row");
+      row.style.paddingLeft = `${8 + depth * 12}px`;
+      const caret = el("button", `ng-folder-caret${hasChildren ? "" : " leaf"}`, hasChildren ? (isExpanded ? "▾" : "▸") : "");
+      caret.type = "button";
+      caret.title = isExpanded ? "Collapse" : "Expand";
+      caret.tabIndex = hasChildren ? 0 : -1;
+      caret.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!hasChildren) return;
+        this.expandedFolders[path] = !isExpanded;
+        this.persist();
+        this.renderSidebar();
+      });
+      const label = el("button", `ng-folder${this.localFolder === path ? " active" : ""}`, path.split("/").pop());
+      label.type = "button";
+      label.title = path;
+      label.addEventListener("click", () => {
         this.localFolder = path;
+        // auto-expand selected folder so its children are visible
+        if (hasChildren) this.expandedFolders[path] = true;
         this.persist();
         this.render();
-      }, this.localFolder === path ? "ng-folder active" : "ng-folder");
-      row.style.paddingLeft = `${8 + depth * 12}px`;
-      row.title = path;
+      });
+      row.append(caret, label);
       wrap.appendChild(row);
-    }
+      if (hasChildren && isExpanded) for (const child of kids) renderNode(child, depth + 1);
+    };
+    for (const top of children.get("") || []) renderNode(top, 0);
     return wrap;
   }
 
@@ -2351,6 +2385,11 @@ function ensureStyle() {
     .ng-check { display:flex; align-items:center; gap:8px; color:#c4cbd5; font-size:11px; cursor:pointer; }
     .ng-check input { accent-color:#2f75d6; }
     .ng-folder-tree { display:flex; flex-direction:column; gap:2px; }
+    .ng-folder-row { display:flex; align-items:center; gap:2px; min-width:0; }
+    .ng-folder-caret { flex:0 0 16px; width:16px; height:22px; padding:0; border:0; border-radius:4px; background:transparent; color:#8aa0b8; font-size:10px; line-height:1; cursor:pointer; }
+    .ng-folder-caret:hover { background:#202630; color:#cfe0ff; }
+    .ng-folder-caret.leaf { cursor:default; visibility:hidden; }
+    .ng-folder-row .ng-folder { flex:1 1 auto; }
     .ng-folder { text-align:left; padding:6px 8px; border:0; border-radius:5px; background:transparent; color:#b8c3d1; font-size:11px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ng-folder:hover { background:#202630; }
     .ng-folder.active { background:#24364a; color:#d9eaff; }

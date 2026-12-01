@@ -642,6 +642,10 @@ function renderLauncherPromptStack(node) {
   const ui = node.__illGallery;
   const host = ui?.launcherPromptStack;
   if (!host || !ui.combined) return;
+  // When the full prompt-stacker UI (edit + filter) is mounted on this combined
+  // node, hide the compact duplicate instead of rendering two stack editors.
+  if (node.__illPrompts) { host.hidden = true; host.replaceChildren(); return; }
+  host.hidden = false;
   const prompts = Array.isArray(node.__illPromptStack) ? node.__illPromptStack : [];
   host.replaceChildren();
   const header = document.createElement("div");

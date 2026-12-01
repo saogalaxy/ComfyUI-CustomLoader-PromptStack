@@ -782,12 +782,17 @@ function attach(node) {
       status.style.color = "#f99";
       status.textContent = String(err);
     });
+  // Keep the combined node's compact LoRA-stack prompt list in sync (it's
+  // hidden when this full prompt-stacker UI is mounted).
+  if (node.type === "IllustriousCombinedStacker") {
+    window.__illGalleryAPI?.refreshPromptStack?.(node);
+  }
 }
 
 app.registerExtension({
   name: "IllustriousLoaders.PromptStacker",
   async beforeRegisterNodeDef(nodeType, nodeData) {
-    if (nodeData.name !== "IllustriousPromptStacker") return;
+    if (nodeData.name !== "IllustriousPromptStacker" && nodeData.name !== "IllustriousCombinedStacker") return;
     const onCreated = nodeType.prototype.onNodeCreated;
     const onConfigured = nodeType.prototype.onConfigure;
     const onRemoved = nodeType.prototype.onRemoved;
