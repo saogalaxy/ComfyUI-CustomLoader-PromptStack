@@ -2036,6 +2036,21 @@ class GalleryApp {
 
     if (asset.prompt) { const block = el("div", "ng-prompt-block"); block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", asset.prompt)); wrap.appendChild(block); }
 
+    // Resources used for this generation (like the Discover tab)
+    if (Array.isArray(asset.resources) && asset.resources.length) {
+      const block = el("div", "ng-prompt-block");
+      block.appendChild(el("h3", "", "Generation resources"));
+      const list = el("div", "ng-resource-list");
+      for (const resource of asset.resources) {
+        const label = resource.name || resource.modelVersionId || resource.modelId || "resource";
+        const row = el("div", "ng-resource");
+        row.append(el("span", "", label), el("span", "ng-resource-type", resource.type || ""), el("span", "ng-resource-weight", resource.weight != null ? `×${resource.weight}` : ""));
+        list.appendChild(row);
+      }
+      block.appendChild(list);
+      wrap.appendChild(block);
+    }
+
     const manage = el("div", "ng-download-box");
     manage.append(
       button("Move to folder…", () => this.moveAsset(asset), "ng-button"),

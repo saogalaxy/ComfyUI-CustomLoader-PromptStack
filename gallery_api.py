@@ -1121,6 +1121,77 @@ def _asset_prompt(path: str) -> str:
         return ""
 
 
+def _asset_resources(path: str) -> list[dict[str, Any]]:
+    """Resources used for a generation (models/LoRAs/CLIP/VAE/etc.) from
+    embedded ComfyUI PNG `prompt` / `workflow`, like the Discover tab shows."""
+    resources: list[dict[str, Any]] = []
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in ASSET_IMAGE_EXTS:
+        return resources
+    raw_prompt = ""
+    raw_workflow = ""
+    try:
+        from PIL import Image  # type: ignore
+        with Image.open(path) as im:
+            info = getattr(im, "info", {}) or {}
+            raw_prompt = str(info.get("prompt") or "")
+            raw_workflow = str(info.get("workflow") or "")
+    except Exception:
+        raw_prompt = ""
+    # also check sidecar / .txt
+    if not raw_prompt:
+        base = os.path.splitext(path)[0]
+        for cand in (base + ".json", base + ".txt"):
+            data = _read_json_file(cand) if cand.endswith(".json") else None
+            if data:
+                raw_prompt = json.dumps(data)
+                break
+    def _collect(nodes: Any) -> None:
+        if not isinstance(nodes, dict):
+            return
+        for node in nodes.values():
+            if not isinstance(node, dict):
+                continue
+            class_type = str(node.get("class_type") or node.get("type") or "")
+            inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+            ct = class_type.lower()
+            kind = None
+            name = None
+            if "lora" in ct or "lycoris" in ct or "locon" in ct:
+                kind = "lora"; name = inputs.get("lora_name") or inputs.get("lora") or inputs.get("name")
+            elif "checkpoint" in ct or "ckpt" in ct:
+                kind = "checkpoint"; name = inputs.get("ckpt_name") or inputs.get("checkpoint") or inputs.get("model_name")
+            elif "unet" in ct or "diffusion" in ct:
+                kind = "unet"; name = inputs.get("unet_name") or inputs.get("model_name") or inputs.get("name")
+            elif "cliploader" in ct.replace("_", "") or ct == "cliploader":
+                kind = "clip"; name = inputs.get("clip_name") or inputs.get("name")
+            elif "vae" in ct:
+                kind = "vae"; name = inputs.get("vae_name") or inputs.get("name")
+            if name:
+                entry = {"type": kind or class_type or "model", "name": str(name), "modelVersionId": "", "modelId": ""}
+                for key, val in inputs.items():
+                    if "strength" in key and isinstance(val, (int, float)):
+                        entry["weight"] = val
+                if not any(r.get("name") == entry["name"] and r.get("type") == entry["type"] for r in resources):
+                    resources.append(entry)
+    for raw in (raw_prompt, raw_workflow):
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("nodes"), list):
+            # UI workflow format
+            mapped = {}
+            for n in data["nodes"]:
+                if isinstance(n, dict) and n.get("type"):
+                    mapped[str(n.get("id") or len(mapped))] = {"class_type": n.get("type"), "inputs": {}}
+            _collect(mapped)
+        _collect(data)
+    return resources[:24]
+
+
 def _slim_asset(root: str, path: str) -> dict[str, Any]:
     rel = os.path.relpath(path, root).replace("\\", "/")
     try:
@@ -1144,6 +1215,7 @@ def _slim_asset(root: str, path: str) -> dict[str, Any]:
         "url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}",
         "download_url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}&download=1",
         "prompt": _asset_prompt(path) if kind == "image" else "",
+        "resources": _asset_resources(path) if kind == "image" else [],
     }
 
 
