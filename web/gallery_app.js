@@ -2088,7 +2088,9 @@ class GalleryApp {
   }
 
   photoBlurred(photo) {
-    return this.photoBlur !== false && Number(photo.browsingLevel) >= 4 && !this.revealed.has(String(photo.id));
+    // Fork parity: blur when photo is NSFW (or in a sensitive level), not just by level.
+    const sensitive = photo.nsfw === true || photo.nsfwLevel === true || Number(photo.browsingLevel) >= 4;
+    return this.photoBlur !== false && sensitive && !this.revealed.has(String(photo.id));
   }
 
   favoriteFolderName() {
