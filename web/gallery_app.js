@@ -2633,13 +2633,18 @@ function ensureStyle() {
 
 ensureStyle();
 
+const NO_NODE_KEY = { __nodeGalleryStandalone: true };
 window.__nodeGalleryApp = {
   open(node) {
-    if (!node) return;
-    let instance = apps.get(node);
+    // Node is optional: sidebar / floating launchers open a standalone
+    // overlay; stack actions target any Gallery node on the canvas.
+    const key = node || NO_NODE_KEY;
+    let instance = apps.get(key);
     if (!instance) {
-      instance = new GalleryApp(node);
-      apps.set(node, instance);
+      instance = new GalleryApp(node || null);
+      apps.set(key, instance);
+    } else {
+      instance.node = node || null;
     }
     if (instance.root.isConnected) {
       instance.root.remove();
@@ -2648,6 +2653,6 @@ window.__nodeGalleryApp = {
     instance.open();
   },
   close(node) {
-    apps.get(node)?.close();
+    apps.get(node || NO_NODE_KEY)?.close();
   },
 };
