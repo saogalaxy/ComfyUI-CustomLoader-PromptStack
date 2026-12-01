@@ -22,18 +22,35 @@ function ensureStyle() {
   const style = document.createElement("style");
   style.id = "ill-lora-gallery-style";
   style.textContent = `
-    .ill-gal-launcher { display:flex; flex-direction:column; gap:5px; width:100%; min-width:250px; box-sizing:border-box; padding:5px; color:#e4e8ee; font-size:12px; background:#1b1f26; border:1px solid #39414d; border-radius:8px; }
+    .ill-gal-launcher { display:flex; flex-direction:column; gap:5px; width:100%; min-width:300px; box-sizing:border-box; padding:5px; color:#e4e8ee; font-size:12px; background:#1b1f26; border:1px solid #39414d; border-radius:8px; }
     .ill-gal-launcher-button { min-height:34px; font-weight:700; background:#2f6fdd !important; border-color:#2f6fdd !important; }
     .ill-gal-launcher-summary { color:#9aa2ad; font-size:11px; }
+    .ill-gal-launcher-stack { display:flex; flex-direction:column; gap:4px; max-height:172px; overflow:auto; }
+    .ill-launcher-row { display:grid; grid-template-columns:16px 34px minmax(0,1fr) 24px; align-items:center; gap:6px; padding:4px; background:#14171c; border:1px solid #303640; border-radius:6px; }
+    .ill-launcher-row.off { opacity:.5; }
+    .ill-launcher-row-body { display:flex; flex-direction:column; min-width:0; gap:3px; }
+    .ill-launcher-row-body > strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+    .ill-launcher-thumb { width:34px !important; height:42px !important; object-fit:cover; border-radius:4px; background:#101318; }
+    .ill-launcher-thumb-fallback { width:34px !important; height:42px !important; }
+    .ill-launcher-strengths { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; }
+    .ill-launcher-strength { display:grid; grid-template-columns:auto minmax(30px,1fr) 42px; align-items:center; gap:3px; color:#9aa2ad; font-size:9px; }
+    .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
+    .ill-launcher-strength input[type="number"] { width:42px; min-width:0; padding:1px 2px; font-size:9px; }
+    .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; }
     .ill-gal-hidden-host { display:none !important; }
     .ill-gal-overlay { position:fixed; inset:0; z-index:10020; display:flex; align-items:center; justify-content:center; padding:2vh 2vw; box-sizing:border-box; background:rgba(0,0,0,.72); backdrop-filter:blur(4px); }
     .ill-gal-dialog { display:flex; flex-direction:column; width:min(1580px,97vw); height:min(960px,96vh); min-height:0; overflow:hidden; border:1px solid #39414d; border-radius:12px; background:#15181d; color:#e4e8ee; box-shadow:0 24px 80px rgba(0,0,0,.7); }
     .ill-gal-dialog-header { display:flex; flex:0 0 auto; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-bottom:1px solid #303640; background:#1b1f26; }
     .ill-gal-dialog-header strong { font-size:15px; }
     .ill-gal-dialog-body { display:flex; flex:1 1 auto; min-height:0; overflow:hidden; padding:0; }
-    .ill-gal-dialog-body > .ill-gal { display:grid !important; grid-template-columns:minmax(0,1fr) minmax(350px,27vw) !important; grid-template-rows:auto auto minmax(0,1fr) !important; grid-template-areas:"toolbar toolbar" "crumbs stackhead" "browser stack"; width:100%; height:100%; min-height:0; }
-    .ill-gal { display:grid !important; grid-template-columns:minmax(0,1fr) minmax(350px,27vw); grid-template-rows:auto auto minmax(0,1fr); grid-template-areas:"toolbar toolbar" "crumbs stackhead" "browser stack"; gap:0; width:100%; height:100%; min-height:0; box-sizing:border-box; color:#e4e8ee; font-size:12px; background:#171a1f; }
+    .ill-gal-dialog-body > .ill-gal { display:grid !important; grid-template-columns:220px minmax(0,1fr) minmax(350px,27vw) !important; grid-template-rows:auto auto minmax(0,1fr) !important; grid-template-areas:"toolbar toolbar toolbar" "sidebar crumbs stackhead" "sidebar browser stack"; width:100%; height:100%; min-height:0; }
+    .ill-gal { display:grid !important; grid-template-columns:220px minmax(0,1fr) minmax(350px,27vw); grid-template-rows:auto auto minmax(0,1fr); grid-template-areas:"toolbar toolbar toolbar" "sidebar crumbs stackhead" "sidebar browser stack"; gap:0; width:100%; height:100%; min-height:0; box-sizing:border-box; color:#e4e8ee; font-size:12px; background:#171a1f; }
     .ill-gal-bar { grid-area:toolbar; min-width:0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid #303640; background:#1b1f26; }
+    .ill-gal-sidebar { grid-area:sidebar; display:flex; flex-direction:column; gap:5px; min-width:0; min-height:0; overflow:auto; padding:10px; border-right:1px solid #303640; background:#1b1f26; }
+    .ill-sidebar-title { margin:7px 0 2px; color:#9aa2ad; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
+    .ill-gal-sidebar select { width:100%; padding:6px; }
+    .ill-tree-item { width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent !important; border-color:transparent !important; }
+    .ill-tree-item:hover, .ill-tree-item.selected { background:#28313d !important; border-color:#39414d !important; }
     .ill-gal-crumbs { grid-area:crumbs; min-width:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap; min-height:38px; padding:5px 14px; border-bottom:1px solid #303640; }
     .ill-stack-head { grid-area:stackhead; min-width:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap; min-height:38px; padding:5px 12px; border-left:1px solid #303640; border-bottom:1px solid #303640; background:#1b1f26; font-weight:700; }
     .ill-gal input, .ill-gal select, .ill-gal textarea, .ill-gal button { font:inherit; color:#e4e8ee; background:#20252d; border:1px solid #39414d; border-radius:6px; }
@@ -69,13 +86,17 @@ function ensureStyle() {
     .ill-card.ill-on { outline:2px solid #5aa9ff; }
     .ill-card img { width:100%; height:160px; object-fit:cover; background:#0c0c0c; display:block; }
     .ill-card-name { padding:7px; font-size:11px; line-height:1.3; max-height:3em; overflow:hidden; }
+    .ill-local-meta { padding:0 7px 4px; color:#9aa2ad; font-size:9px; }
+    .ill-local-tags { display:flex; flex-wrap:wrap; gap:3px; padding:0 7px 7px; }
+    .ill-local-tags span { padding:2px 5px; border-radius:9px; background:#202c38; color:#b8d7f5; font-size:9px; line-height:1.2; }
     .ill-remote-card { min-width:0; }
     .ill-remote-meta { padding:0 7px 7px; color:#9aa2ad; font-size:10px; }
     .ill-remote-actions { display:flex; gap:5px; margin-top:auto; padding:0 7px 7px; }
     .ill-remote-actions button { flex:1; min-width:0; padding:5px 6px; font-size:10px; }
     .ill-discover-more { align-self:center; min-width:180px; }
     @media (max-width:900px) {
-      .ill-gal-dialog-body > .ill-gal, .ill-gal { grid-template-columns:minmax(0,1fr) !important; grid-template-rows:auto auto minmax(220px,1fr) auto minmax(160px,.7fr) !important; grid-template-areas:"toolbar" "crumbs" "browser" "stackhead" "stack"; }
+      .ill-gal-dialog-body > .ill-gal, .ill-gal { grid-template-columns:minmax(0,1fr) !important; grid-template-rows:auto auto auto minmax(220px,1fr) auto minmax(160px,.7fr) !important; grid-template-areas:"toolbar" "sidebar" "crumbs" "browser" "stackhead" "stack"; }
+      .ill-gal-sidebar { border-right:0; border-bottom:1px solid #303640; max-height:190px; }
       .ill-stack-head { border-left:0; }
       .ill-stack { max-height:260px; border-left:0; border-top:1px solid #303640; }
     }
@@ -270,6 +291,7 @@ function renderStack(node) {
       ? `${stack.length} LoRA${stack.length === 1 ? "" : "s"} in stack`
       : "No LoRAs stacked";
   }
+  renderLauncherStack(node);
   ui.stack.replaceChildren();
   if (!stack.length) {
     const empty = document.createElement("div");
@@ -404,6 +426,84 @@ function renderStack(node) {
     ui.stack.appendChild(row);
     hydratePresets(node, item, preset, trigger, tags);
   });
+}
+
+function renderLauncherStack(node) {
+  const ui = node.__illGallery;
+  const host = ui?.launcherStack;
+  if (!host) return;
+  host.replaceChildren();
+  for (const [index, item] of (node.__illStack || []).entries()) {
+    const row = document.createElement("div");
+    row.className = item.on ? "ill-launcher-row" : "ill-launcher-row off";
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = item.on;
+    enabled.title = "Apply this LoRA";
+    enabled.addEventListener("change", () => {
+      item.on = enabled.checked;
+      commit(node);
+      renderStack(node);
+    });
+    const image = thumb(item.name, "ill-launcher-thumb-fallback");
+    image.classList.add("ill-launcher-thumb");
+    const body = document.createElement("div");
+    body.className = "ill-launcher-row-body";
+    const name = document.createElement("strong");
+    name.textContent = item.name.split("/").pop().replace(/\.safetensors$/i, "");
+    const controls = document.createElement("div");
+    controls.className = "ill-launcher-strengths";
+    controls.append(
+      compactStrength("model", item.strength_model, (value) => {
+        item.strength_model = value;
+        commit(node);
+      }),
+      compactStrength("clip", item.strength_clip, (value) => {
+        item.strength_clip = value;
+        commit(node);
+      })
+    );
+    body.append(name, controls);
+    const remove = actionButton("×", () => {
+      node.__illStack.splice(index, 1);
+      commit(node);
+      renderStack(node);
+      paintSelection(node);
+    });
+    remove.className = "ill-launcher-remove";
+    row.append(enabled, image, body, remove);
+    host.appendChild(row);
+  }
+}
+
+function compactStrength(label, value, onChange) {
+  const wrap = document.createElement("label");
+  wrap.className = "ill-launcher-strength";
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const range = document.createElement("input");
+  range.type = "range";
+  range.min = "-2";
+  range.max = "2";
+  range.step = "0.05";
+  range.value = Number.isFinite(Number(value)) ? String(value) : "1";
+  const number = document.createElement("input");
+  number.type = "number";
+  number.min = "-10";
+  number.max = "10";
+  number.step = "0.05";
+  number.value = range.value;
+  const update = (raw) => {
+    const next = Number(raw);
+    if (!Number.isFinite(next)) return;
+    number.value = String(next);
+    range.value = String(Math.max(-2, Math.min(2, next)));
+    onChange(next);
+  };
+  range.addEventListener("input", () => update(range.value));
+  number.addEventListener("change", () => update(number.value));
+  wrap.append(caption, range, number);
+  return wrap;
 }
 
 function renderTagChips(container, tags) {
@@ -562,61 +662,163 @@ function renderGrid(node) {
   ui.grid.replaceChildren();
   ui.crumbs.style.display = "flex";
   renderCrumbs(node);
+  renderBrowserSidebar(node);
   if (!catalog.length) {
     ui.status.textContent = "No LoRAs in the model folders.";
     return;
   }
 
   const query = ui.query.trim().toLowerCase();
-  if (query) {
-    const matches = catalog.filter(
-      (item) => item.name.toLowerCase().includes(query) || item.label.toLowerCase().includes(query)
-    );
-    ui.status.textContent = matches.length > MAX_CARDS
-      ? `Showing ${MAX_CARDS} of ${matches.length}`
-      : `${matches.length} match${matches.length === 1 ? "" : "es"}`;
-    const cards = document.createElement("div");
-    cards.className = "ill-cards";
-    for (const item of matches.slice(0, MAX_CARDS)) cards.appendChild(cardButton(node, item));
-    ui.grid.appendChild(cards);
-    paintSelection(node);
+  const folder = String(ui.folder || "").toLowerCase();
+  const matches = catalog.filter((item) => {
+    const name = String(item.name || "").toLowerCase();
+    const label = String(item.label || "").toLowerCase();
+    const itemFolder = String(item.folder || "").toLowerCase();
+    const tags = Array.isArray(item.tags) ? item.tags.map((tag) => String(tag).toLowerCase()) : [];
+    if (folder && itemFolder !== folder && !itemFolder.startsWith(`${folder}/`)) return false;
+    if (query && !name.includes(query) && !label.includes(query) && !tags.some((tag) => tag.includes(query))) return false;
+    if (ui.localBaseModel && String(item.base_model || "").toLowerCase() !== ui.localBaseModel.toLowerCase()) return false;
+    if (ui.localTag && !tags.some((tag) => tag === ui.localTag.toLowerCase())) return false;
+    return true;
+  });
+  ui.status.textContent = `${matches.length} LoRA${matches.length === 1 ? "" : "s"}`;
+  const cards = document.createElement("div");
+  cards.className = "ill-cards";
+  for (const item of matches) cards.appendChild(cardButton(node, item));
+  ui.grid.appendChild(cards);
+  paintSelection(node);
+}
+
+function renderBrowserSidebar(node) {
+  const ui = node.__illGallery;
+  if (!ui.sidebar) return;
+  ui.sidebar.replaceChildren();
+  const addGroupTitle = (text) => {
+    const title = document.createElement("div");
+    title.className = "ill-sidebar-title";
+    title.textContent = text;
+    ui.sidebar.appendChild(title);
+  };
+  if (ui.mode === "discover") {
+    const baseModels = [...new Set(ui.discoverItems.map((model) => model.modelVersions?.[0]?.baseModel).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const tags = [...new Set(ui.discoverItems.flatMap((model) => Array.isArray(model.tags) ? model.tags : []))]
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    addGroupTitle("Base Model");
+    const base = document.createElement("select");
+    base.innerHTML = "";
+    const allBase = document.createElement("option");
+    allBase.value = "";
+    allBase.textContent = "All base models";
+    base.appendChild(allBase);
+    for (const name of baseModels) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      base.appendChild(option);
+    }
+    if (ui.discoverBaseModel && !baseModels.includes(ui.discoverBaseModel)) {
+      const option = document.createElement("option");
+      option.value = ui.discoverBaseModel;
+      option.textContent = ui.discoverBaseModel;
+      base.appendChild(option);
+    }
+    base.value = ui.discoverBaseModel || "";
+    base.addEventListener("change", () => {
+      ui.discoverBaseModel = base.value;
+      void loadDiscover(node, true);
+    });
+    ui.sidebar.appendChild(base);
+    addGroupTitle("Search Tags");
+    const tag = document.createElement("select");
+    const allTags = document.createElement("option");
+    allTags.value = "";
+    allTags.textContent = "All tags";
+    tag.appendChild(allTags);
+    for (const name of tags) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      tag.appendChild(option);
+    }
+    if (ui.discoverTag && !tags.includes(ui.discoverTag)) {
+      const option = document.createElement("option");
+      option.value = ui.discoverTag;
+      option.textContent = ui.discoverTag;
+      tag.appendChild(option);
+    }
+    tag.value = ui.discoverTag || "";
+    tag.addEventListener("change", () => {
+      ui.discoverTag = tag.value;
+      void loadDiscover(node, true);
+    });
+    ui.sidebar.appendChild(tag);
     return;
   }
 
-  const folders = childFolders(ui.folder);
-  const files = filesIn(ui.folder);
-  ui.status.textContent = `${catalog.length} LoRAs`;
-  if (folders.length) {
-    const folderRow = document.createElement("div");
-    folderRow.className = "ill-folders";
-    for (const [name, count] of folders) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ill-folder";
-      button.textContent = `${name}  ${count}`;
-      button.addEventListener("click", () => {
-        ui.folder = ui.folder ? `${ui.folder}/${name}` : name;
-        renderGrid(node);
-      });
-      folderRow.appendChild(button);
+  addGroupTitle("Local Folders");
+  const all = actionButton(`All LoRAs  ${catalog.length}`, () => {
+    ui.folder = "";
+    renderGrid(node);
+  });
+  all.className = ui.folder ? "ill-tree-item" : "ill-tree-item selected";
+  ui.sidebar.appendChild(all);
+
+  const folders = new Set();
+  for (const item of catalog) {
+    const parts = String(item.folder || "").split("/").filter(Boolean);
+    let path = "";
+    for (const part of parts) {
+      path = path ? `${path}/${part}` : part;
+      folders.add(path);
     }
-    ui.grid.appendChild(folderRow);
   }
-  const shown = files.slice(0, MAX_CARDS);
-  if (files.length > MAX_CARDS) {
-    ui.status.textContent = `Showing ${MAX_CARDS} of ${files.length} in this folder`;
+  for (const path of [...folders].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))) {
+    const depth = path.split("/").length - 1;
+    const count = catalog.filter((item) => item.folder === path || String(item.folder || "").startsWith(`${path}/`)).length;
+    const button = actionButton(`${path.split("/").pop()}  ${count}`, () => {
+      ui.folder = path;
+      renderGrid(node);
+    });
+    button.className = ui.folder === path ? "ill-tree-item selected" : "ill-tree-item";
+    button.style.paddingLeft = `${10 + depth * 14}px`;
+    button.title = path;
+    ui.sidebar.appendChild(button);
   }
-  const cards = document.createElement("div");
-  cards.className = "ill-cards";
-  for (const item of shown) cards.appendChild(cardButton(node, item));
-  ui.grid.appendChild(cards);
-  paintSelection(node);
+
+  addGroupTitle("Base Model");
+  const baseModels = [...new Set(catalog.map((item) => String(item.base_model || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const base = document.createElement("select");
+  base.appendChild(new Option("All base models", ""));
+  for (const name of baseModels) base.appendChild(new Option(name, name));
+  base.value = ui.localBaseModel || "";
+  base.addEventListener("change", () => {
+    ui.localBaseModel = base.value;
+    renderGrid(node);
+  });
+  ui.sidebar.appendChild(base);
+
+  addGroupTitle("Tags");
+  const tagNames = [...new Set(catalog.flatMap((item) => Array.isArray(item.tags) ? item.tags : []).map((tag) => String(tag).trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const tag = document.createElement("select");
+  tag.appendChild(new Option("All tags", ""));
+  for (const name of tagNames) tag.appendChild(new Option(name, name));
+  tag.value = ui.localTag || "";
+  tag.addEventListener("change", () => {
+    ui.localTag = tag.value;
+    renderGrid(node);
+  });
+  ui.sidebar.appendChild(tag);
 }
 
 function renderDiscoverGrid(node) {
   const ui = node.__illGallery;
   ui.grid.replaceChildren();
   ui.crumbs.style.display = "none";
+  renderBrowserSidebar(node);
   if (ui.discoverError) {
     ui.status.textContent = ui.discoverError;
   } else {
@@ -686,6 +888,8 @@ async function loadDiscover(node, reset = true) {
     sort: ui.discoverSort || "Highest Rated",
     limit: "40",
   });
+  if (ui.discoverBaseModel) params.set("base_model", ui.discoverBaseModel);
+  if (ui.discoverTag) params.set("tag", ui.discoverTag);
   if (!reset && ui.discoverCursor) params.set("cursor", ui.discoverCursor);
   try {
     const response = await api.fetchApi(`/civitai-manager/api/search?${params.toString()}`);
@@ -780,7 +984,17 @@ function cardButton(node, item) {
   const label = document.createElement("div");
   label.className = "ill-card-name";
   label.textContent = item.label;
-  button.append(img, label);
+  const meta = document.createElement("div");
+  meta.className = "ill-local-meta";
+  meta.textContent = item.base_model || "";
+  const tags = document.createElement("div");
+  tags.className = "ill-local-tags";
+  for (const tag of (Array.isArray(item.tags) ? item.tags : []).slice(0, 3)) {
+    const chip = document.createElement("span");
+    chip.textContent = String(tag);
+    tags.appendChild(chip);
+  }
+  button.append(img, label, meta, tags);
   button.addEventListener("click", () => toggleLora(node, item.name));
   return button;
 }
@@ -811,10 +1025,10 @@ function toggleLora(node, name) {
 }
 
 function fit(node) {
-  const height = 150;
+  const height = 265;
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];
-  node.setSize([Math.max(node.size[0], 360), height + 40]);
+  node.setSize([Math.max(node.size[0], 420), height + 40]);
 }
 
 function closeGalleryOverlay(node) {
@@ -875,7 +1089,9 @@ function attachGallery(node) {
   openButton.className = "ill-gal-launcher-button";
   const launcherSummary = document.createElement("div");
   launcherSummary.className = "ill-gal-launcher-summary";
-  nodeRoot.append(openButton, launcherSummary);
+  const launcherStack = document.createElement("div");
+  launcherStack.className = "ill-gal-launcher-stack";
+  nodeRoot.append(openButton, launcherSummary, launcherStack);
 
   const hiddenHost = document.createElement("div");
   hiddenHost.className = "ill-gal-hidden-host";
@@ -926,6 +1142,8 @@ function attachGallery(node) {
 
   const stackHead = document.createElement("div");
   stackHead.className = "ill-stack-head";
+  const sidebar = document.createElement("div");
+  sidebar.className = "ill-gal-sidebar";
   const stack = document.createElement("div");
   stack.className = "ill-stack";
   const crumbs = document.createElement("div");
@@ -933,25 +1151,27 @@ function attachGallery(node) {
   const grid = document.createElement("div");
   grid.className = "ill-grid";
 
-  root.append(bar, stackHead, stack, crumbs, grid);
+  root.append(bar, sidebar, stackHead, stack, crumbs, grid);
   hiddenHost.appendChild(root);
   nodeRoot.appendChild(hiddenHost);
   node.addDOMWidget("ill_lora_gallery", "ILLGALLERY", nodeRoot, {
     serialize: false,
     hideOnZoom: false,
-    getMinHeight: () => 190,
+    getMinHeight: () => 305,
   });
 
   const ui = {
     root,
     hiddenHost,
     launcherSummary,
+    launcherStack,
     overlay: null,
     localMode,
     discoverMode,
     search,
     sort,
     status,
+    sidebar,
     stackHead,
     stack,
     crumbs,
