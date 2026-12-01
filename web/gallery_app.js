@@ -1604,9 +1604,12 @@ class GalleryApp {
         });
         strip.appendChild(thumb);
       });
-      media.appendChild(strip);
+      media.appendChild(strip); // placeholder; moved outside media below
     }
     wrap.appendChild(media);
+    // move thumbnail strip outside the clipped media frame
+    const stripEl = media.querySelector(".ng-gallery-strip");
+    if (stripEl) { stripEl.remove(); wrap.appendChild(stripEl); }
 
     const head = el("div", "ng-detail-head");
     const heading = el("div");
@@ -2706,6 +2709,12 @@ function ensureStyle() {
     .ng-detail-scroll { height:100%; overflow:auto; padding-bottom:18px; }
     .ng-detail-media { position:relative; height:320px; margin:14px; overflow:hidden; border:1px solid #333d49; border-radius:9px; background:radial-gradient(circle at 50% 35%,#3c5266,#1c2633 62%,#11151b); }
     .ng-detail-media img, .ng-detail-media video { width:100%; height:100%; object-fit:contain; display:block; background:#0c1015; }
+    .ng-gallery-hero { flex:1 1 auto; min-height:0; display:flex; }
+    .ng-gallery-strip { display:flex; gap:5px; overflow-x:auto; padding:4px 0; flex:0 0 auto; }
+    .ng-gallery-strip::-webkit-scrollbar { height:6px; }
+    .ng-gallery-thumb { flex:0 0 56px; width:56px; height:56px; padding:0; border:1px solid #3a4452; border-radius:5px; background:#0c1015; cursor:pointer; overflow:hidden; }
+    .ng-gallery-thumb.active { border-color:#2f75d6; }
+    .ng-gallery-thumb img { width:56px !important; height:56px !important; object-fit:cover; display:block; }
     .ng-detail-media img.blurred { filter:blur(26px); transform:scale(1.06); }
     .ng-reveal { position:absolute; inset:0; margin:auto; width:110px; height:38px; border:1px solid #637181; border-radius:7px; background:#111820e8; color:#fff; cursor:pointer; }
     .ng-detail-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:0 15px 10px; }
