@@ -26,8 +26,11 @@ try:
 except Exception:  # pragma: no cover
     PromptServer = None
 
-API_ROOT = "https://civitai.com/api/v1"
-DOWNLOAD_ROOT = "https://civitai.com/api/download/models"
+API_ROOT = "https://civitai.com/api/v1"  # read API stays civitai.com
+# User preference: file downloads use the civitai.red mirror.
+CIVITAI_RED_ROOT = "https://civitai.red"
+CIVITAI_COM_ROOT = "https://civitai.com"
+DOWNLOAD_ROOT = "https://civitai.red/api/download/models"
 MAX_JOBS = 500
 WORKERS = 3
 _jobs: dict[str, dict[str, Any]] = {}
@@ -98,6 +101,14 @@ def _save_config(config: dict[str, Any]) -> None:
         json.dump(config, handle, ensure_ascii=False, indent=2)
     os.replace(tmp, _config_path())
     _sync_download_roots(config)
+
+
+def _civitai_red(url: str) -> str:
+    """User preference: direct opening + downloading on the civitai.red mirror."""
+    text = str(url or "").strip()
+    if not text:
+        return text
+    return re.sub(r"(?i)https?://(?:www\.)?civitai\.com", CIVITAI_RED_ROOT, text)
 
 
 def _sync_download_roots(config: dict[str, Any] | None = None) -> None:
@@ -328,7 +339,7 @@ def _download_worker() -> None:
             headers = {"User-Agent": "ComfyUI-Node-Gallery/1"}
             if key:
                 headers["Authorization"] = f"Bearer {key}"
-            url = str(job.get("download_url") or "").strip() or f"{DOWNLOAD_ROOT}/{urllib.parse.quote(str(job['version_id']))}"
+            url = _civitai_red(str(job.get("download_url") or "").strip()) or f"{DOWNLOAD_ROOT}/{urllib.parse.quote(str(job['version_id']))}"
             request = urllib.request.Request(url, headers=headers)
             target = str(job["target_path"])
             os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -997,7 +1008,7 @@ async def downloads_api(request: web.Request) -> web.Response:
             "kind": folder_kind,
             "filename": name,
             "target_path": target,
-            "download_url": str(file_info.get("downloadUrl") or ""),
+            "download_url": _civitai_red(str(file_info.get("downloadUrl") or "")),
             "relative_path": os.path.relpath(target, root).replace("\\", "/"),
             "sidecar": {
                 "modelId": str(model.get("id") or ""),

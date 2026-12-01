@@ -128,6 +128,14 @@ function civitaiModelUrl(id, versionId) {
   const base = `https://civitai.red/models/${id}`;
   return versionId ? `${base}?modelVersionId=${versionId}` : base;
 }
+// Actual file download source (exact file.downloadUrl rewritten to
+// civitai.red; fallback civitai.red/api/download/models/<versionId>).
+function fileDownloadUrl(file, version, model) {
+  const direct = String(file?.downloadUrl || file?.url || "").trim();
+  if (direct.startsWith("http")) return civitaiRed(direct);
+  const versionId = version?.id ?? file?.modelVersionId ?? model?.id;
+  return versionId ? `https://civitai.red/api/download/models/${versionId}` : "";
+}
 
 function modelImage(model, width = 450) {
   const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
@@ -1694,7 +1702,8 @@ class GalleryApp {
     const downloadBox = el("div", "ng-download-box");
     downloadBox.append(
       button(`${downloadLabel}${file.sizeKB ? ` · ${sizeLabel(file.sizeKB)}` : ""}`, () => this.queueDownload(model, version, file, modelTypeIsLora(model)), "ng-primary"),
-      button("Open on Civitai", () => window.open(civitaiModelUrl(model.id), "_blank", "noopener"), "ng-button"),
+      button("Open on Civitai", () => window.open(civitaiModelUrl(model.id, version?.id), "_blank", "noopener"), "ng-button"),
+      ...(fileDownloadUrl(file, version, model) ? [button("Open download source", () => window.open(fileDownloadUrl(file, version, model), "_blank", "noopener"), "ng-button")] : []),
     );
     wrap.appendChild(downloadBox);
     wrap.appendChild(this.buildDownloadLocation(model));
