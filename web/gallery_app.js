@@ -194,6 +194,8 @@ class GalleryApp {
     this.localFolder = this.prefs.localFolder || "";
     this.expandedFolders = (this.prefs.expandedFolders && typeof this.prefs.expandedFolders === "object") ? { ...this.prefs.expandedFolders } : {};
     this.favoriteFolder = this.prefs.favoriteFolder || "";
+    this.downloadSubfolder = this.prefs.downloadSubfolder || ""; // subfolder under the model root
+    this.downloadRoot = ""; // per-kind root override (blank = ComfyUI default)
     this.mutedCreators = Array.isArray(this.prefs.mutedCreators) ? this.prefs.mutedCreators : [];
     this.revealed = new Set();
     this.photoBase = "";
@@ -397,6 +399,7 @@ class GalleryApp {
       localFolder: this.localFolder,
       expandedFolders: this.expandedFolders,
       favoriteFolder: this.favoriteFolder,
+      downloadSubfolder: this.downloadSubfolder,
       mutedCreators: this.mutedCreators,
     });
   }
@@ -1682,6 +1685,7 @@ class GalleryApp {
       button("Open on Civitai", () => window.open(`https://civitai.com/models/${model.id}`, "_blank", "noopener"), "ng-button"),
     );
     wrap.appendChild(downloadBox);
+    wrap.appendChild(this.buildDownloadLocation(model));
 
     if (Array.isArray(version.trainedWords) && version.trainedWords.length) {
       const triggers = el("div", "ng-trigger-block");
@@ -2282,6 +2286,44 @@ class GalleryApp {
     this.renderDetail();
   }
 
+  // Download location control: pick model root + optional subfolder.
+  buildDownloadLocation(model) {
+    const kind = modelTypeIsLora(model) ? "loras" : this.kind === "unet" ? "unet" : "checkpoints";
+    const wrap = el("div", "ng-download-loc");
+    const label = el("label", "ng-field-label", "Download location");
+    const rootSelect = el("select", "ng-select ng-mini-select");
+    // root options: default + registered roots for this kind
+    const roots = (this.settings?.roots?.[kind] ? [this.settings.roots[kind]] : [])
+      .concat(this.settings?.download_dirs?.[kind] ? [this.settings.download_dirs[kind]] : []);
+    const defaultRoot = this.settings?.roots?.[kind] || "";
+    rootSelect.appendChild(new Option(`ComfyUI default${defaultRoot ? ` (${defaultRoot})` : ""}`, ""));
+    for (const r of [...new Set(roots.filter(Boolean))]) rootSelect.appendChild(new Option(r, r));
+    // registered model folders (if exposed)
+    const known = (this.settings?.model_folders?.[kind] || this.settings?.roots_all?.[kind] || []);
+    for (const r of known) if (![...rootSelect.options].some((o) => o.value === r)) rootSelect.appendChild(new Option(r, r));
+    rootSelect.value = this.downloadRoot || "";
+    rootSelect.addEventListener("change", () => { this.downloadRoot = rootSelect.value; });
+    const sub = el("input", "ng-input ng-mini-input");
+    sub.type = "text";
+    sub.placeholder = "subfolder (optional), e.g. myloras";
+    sub.value = this.downloadSubfolder || "";
+    sub.addEventListener("input", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); });
+    sub.addEventListener("change", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); });
+    const targetEl = el("div", "ng-note ng-dl-target", "");
+    wrap.append(label, rootSelect, sub, targetEl);
+    this.updateDownloadTarget(model, kind, targetEl);
+    // root change also updates target preview
+    rootSelect.addEventListener("change", () => this.updateDownloadTarget(model, kind, targetEl));
+    return wrap;
+  }
+
+  updateDownloadTarget(model, kind, targetEl) {
+    if (!targetEl) return;
+    const root = this.downloadRoot || this.settings?.roots?.[kind] || `<${kind} root>`;
+    const sub = (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    targetEl.textContent = `→ ${root}${sub ? "/" + sub : ""}`;
+  }
+
   async queueDownload(model, version, file, addToStack) {
     const kind = modelTypeIsLora(model) ? "loras" : this.kind === "unet" ? "unet" : "checkpoints";
     this.setStatus(`Queueing ${model.name || "model"}…`);
@@ -2291,7 +2333,8 @@ class GalleryApp {
         model,
         version,
         file,
-        subfolder: "",
+        subfolder: (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""),
+        ...(this.downloadRoot ? { root: this.downloadRoot, target_root: this.downloadRoot } : {}),
       });
       if (addToStack && data.relative_path) {
         const target = this.stackNode();

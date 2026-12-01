@@ -889,6 +889,13 @@ async def downloads_api(request: web.Request) -> web.Response:
         if not version_id:
             raise ValueError("Missing Civitai model version ID")
         root = _folder_for(folder_kind)
+        # Optional explicit download location (root folder); must be an existing
+        # directory. Subfolder is still confined inside the chosen root.
+        requested_root = str(body.get("target_root") or body.get("root") or "").strip()
+        if requested_root:
+            candidate = os.path.abspath(os.path.expanduser(requested_root))
+            if os.path.isdir(candidate):
+                root = candidate
         subfolder = _safe_subfolder(body.get("subfolder"))
         name = _safe_name(file_info.get("name") or f"{model.get('name') or 'civitai'}-{version_id}")
         directory = os.path.abspath(os.path.join(root, subfolder))
