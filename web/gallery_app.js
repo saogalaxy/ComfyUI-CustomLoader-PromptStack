@@ -2029,7 +2029,7 @@ class GalleryApp {
     actions.append(
       button(this.assetViewer ? "Smaller viewer" : "Larger viewer", () => { this.assetViewer = !this.assetViewer; this.renderDetail(); }, "ng-button"),
       button("Download", () => { const a = document.createElement("a"); a.href = asset.download_url; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); }, "ng-button"),
-      button("Open in external app", () => window.open(asset.url, "_blank", "noopener"), "ng-mini"),
+      button("Open model", () => window.open(asset.url, "_blank", "noopener"), "ng-mini"),
     );
     if (asset.prompt) actions.appendChild(button("Use prompt", () => this.useAssetPrompt(asset), "ng-primary"));
     wrap.appendChild(actions);
