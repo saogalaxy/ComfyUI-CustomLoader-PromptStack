@@ -2029,7 +2029,7 @@ class GalleryApp {
     actions.append(
       button(this.assetViewer ? "Smaller viewer" : "Larger viewer", () => { this.assetViewer = !this.assetViewer; this.renderDetail(); }, "ng-button"),
       button("Download", () => { const a = document.createElement("a"); a.href = asset.download_url; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); }, "ng-button"),
-      button("Open", () => window.open(asset.url, "_blank", "noopener"), "ng-button"),
+      button("Open in external app", () => window.open(asset.url, "_blank", "noopener"), "ng-mini"),
     );
     if (asset.prompt) actions.appendChild(button("Use prompt", () => this.useAssetPrompt(asset), "ng-primary"));
     wrap.appendChild(actions);
@@ -3012,7 +3012,7 @@ function ensureStyle() {
 .ng-asset-kind { position:absolute; top:6px; left:6px; background:#0b0e13cc; }
 .ng-asset-kind.is-3d { background:#3a2f6bcc; }
 .ng-asset-3d { width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#cfe0ff; font-size:12px; background:radial-gradient(circle,#2a3340,#12161c); }
-.ng-asset-media.ng-asset-viewer-lg { height:60vh !important; }
+.ng-asset-media.ng-asset-viewer-lg { height:78vh !important; }
 .ng-asset-media.ng-asset-viewer-lg img, .ng-asset-media.ng-asset-viewer-lg video { object-fit:contain; }
     .ng-photo-card { position:relative; overflow:hidden; border:1px solid #394351; border-radius:8px; background:#1b2028; cursor:pointer; }
     .ng-photo-card.selected { outline:2px solid #66a8ff; }
