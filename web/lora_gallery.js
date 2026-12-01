@@ -27,7 +27,9 @@ function ensureStyle() {
     .ill-gal input, .ill-gal select, .ill-gal textarea, .ill-gal button { font:inherit; color:#eee; background:#1b1b1b; border:1px solid #333; border-radius:4px; }
     .ill-gal button { cursor:pointer; padding:3px 8px; }
     .ill-gal button:hover { border-color:#5ee0c5; }
+    .ill-gal button.ill-mode-active { border-color:#5ee0c5; background:#18302e; }
     .ill-gal-search { flex:1; min-width:120px; padding:4px 6px; }
+    .ill-gal-sort { max-width:130px; padding:4px; }
     .ill-gal-status { color:#9aa; font-size:11px; }
     .ill-stack { display:flex; flex-direction:column; gap:4px; max-height:230px; overflow:auto; }
     .ill-stack-empty { color:#888; padding:4px 2px; }
@@ -54,6 +56,11 @@ function ensureStyle() {
     .ill-card.ill-on { outline:2px solid #5ee0c5; }
     .ill-card img { width:100%; height:108px; object-fit:cover; background:#0c0c0c; display:block; }
     .ill-card-name { padding:4px; font-size:10px; line-height:1.25; max-height:2.6em; overflow:hidden; }
+    .ill-remote-card { min-width:0; }
+    .ill-remote-meta { padding:0 4px 4px; color:#9aa; font-size:9px; }
+    .ill-remote-actions { display:flex; gap:3px; padding:0 4px 4px; }
+    .ill-remote-actions button { flex:1; min-width:0; padding:3px 4px; font-size:9px; }
+    .ill-discover-more { align-self:center; min-width:160px; }
   `;
   document.head.appendChild(style);
 }
@@ -511,9 +518,26 @@ async function saveRowPreset(node, item, action, preset, trigger, presetName, st
   }
 }
 
+function setGalleryMode(node, mode) {
+  const ui = node.__illGallery;
+  ui.mode = mode === "discover" ? "discover" : "local";
+  ui.search.value = ui.mode === "discover" ? ui.discoverQuery : ui.query;
+  ui.search.placeholder = ui.mode === "discover" ? "Search Civitai LoRAs" : "Filter local LoRAs";
+  ui.sort.hidden = ui.mode !== "discover";
+  ui.localMode.classList.toggle("ill-mode-active", ui.mode === "local");
+  ui.discoverMode.classList.toggle("ill-mode-active", ui.mode === "discover");
+  if (ui.mode === "discover") void loadDiscover(node, true);
+  else renderGrid(node);
+}
+
 function renderGrid(node) {
   const ui = node.__illGallery;
+  if (ui.mode === "discover") {
+    renderDiscoverGrid(node);
+    return;
+  }
   ui.grid.replaceChildren();
+  ui.crumbs.style.display = "flex";
   renderCrumbs(node);
   if (!catalog.length) {
     ui.status.textContent = "No LoRAs in the model folders.";
@@ -564,6 +588,156 @@ function renderGrid(node) {
   for (const item of shown) cards.appendChild(cardButton(node, item));
   ui.grid.appendChild(cards);
   paintSelection(node);
+}
+
+function renderDiscoverGrid(node) {
+  const ui = node.__illGallery;
+  ui.grid.replaceChildren();
+  ui.crumbs.style.display = "none";
+  if (ui.discoverError) {
+    ui.status.textContent = ui.discoverError;
+  } else {
+    const count = ui.discoverItems.length;
+    ui.status.textContent = `${count} Civitai LoRAs${ui.discoverCursor ? " · more available" : ""}`;
+  }
+
+  const cards = document.createElement("div");
+  cards.className = "ill-cards";
+  for (const model of ui.discoverItems) {
+    const version = (model.modelVersions || [])[0] || {};
+    const images = Array.isArray(version.images) ? version.images : [];
+    const preview = images.find((image) => image && image.url && !/video/i.test(String(image.type || "")));
+    const card = document.createElement("article");
+    card.className = "ill-card ill-remote-card";
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    if (preview?.url) img.src = preview.url;
+    else img.style.display = "none";
+    img.onerror = () => { img.style.display = "none"; };
+    const title = document.createElement("div");
+    title.className = "ill-card-name";
+    title.textContent = model.name || "Untitled Civitai model";
+    const meta = document.createElement("div");
+    meta.className = "ill-remote-meta";
+    const size = version.files?.find((file) => file.primary)?.sizeKB || version.files?.[0]?.sizeKB;
+    meta.textContent = [version.baseModel || "", size ? `${Math.round(size / 1024)} MB` : ""].filter(Boolean).join(" · ");
+    const actions = document.createElement("div");
+    actions.className = "ill-remote-actions";
+    const download = actionButton("Download", () => queueCivitaiLora(node, model, false));
+    const downloadAdd = actionButton("Download + add", () => queueCivitaiLora(node, model, true));
+    actions.append(download, downloadAdd);
+    card.append(img, title, meta, actions);
+    cards.appendChild(card);
+  }
+  if (!ui.discoverItems.length && !ui.discoverLoading) {
+    const empty = document.createElement("div");
+    empty.className = "ill-stack-empty";
+    empty.textContent = ui.discoverError || "Search Civitai LoRAs. CivitaiManager must be installed and running.";
+    cards.appendChild(empty);
+  }
+  ui.grid.appendChild(cards);
+
+  if (ui.discoverCursor) {
+    const more = actionButton(ui.discoverLoading ? "Loading…" : "Load more", () => loadDiscover(node, false));
+    more.disabled = ui.discoverLoading;
+    more.className = "ill-discover-more";
+    ui.grid.appendChild(more);
+  }
+}
+
+async function loadDiscover(node, reset = true) {
+  const ui = node.__illGallery;
+  if (ui.discoverLoading) return;
+  if (!reset && !ui.discoverCursor) return;
+  ui.discoverLoading = true;
+  ui.discoverError = "";
+  if (reset) {
+    ui.discoverItems = [];
+    ui.discoverCursor = "";
+  }
+  renderDiscoverGrid(node);
+  const params = new URLSearchParams({
+    kind: "lora",
+    query: ui.discoverQuery || "",
+    sort: ui.discoverSort || "Highest Rated",
+    limit: "40",
+  });
+  if (!reset && ui.discoverCursor) params.set("cursor", ui.discoverCursor);
+  try {
+    const response = await api.fetchApi(`/civitai-manager/api/search?${params.toString()}`);
+    const data = await response.json();
+    if (!response.ok || data?.error) throw new Error(data?.error || `Search failed (${response.status})`);
+    const seen = new Set(ui.discoverItems.map((item) => String(item.id)));
+    for (const model of data.items || []) {
+      if (!seen.has(String(model.id))) {
+        seen.add(String(model.id));
+        ui.discoverItems.push(model);
+      }
+    }
+    ui.discoverCursor = data?.metadata?.nextCursor || "";
+  } catch (error) {
+    ui.discoverError = `Civitai search failed: ${String(error?.message || error)}`;
+  } finally {
+    ui.discoverLoading = false;
+    renderDiscoverGrid(node);
+  }
+}
+
+async function queueCivitaiLora(node, model, addToStack) {
+  const ui = node.__illGallery;
+  const version = (model.modelVersions || [])[0] || {};
+  const files = Array.isArray(version.files) ? version.files : [];
+  const file = files.find((item) => item.primary) || files[0];
+  if (!version.id || !file?.id) {
+    ui.status.textContent = "No downloadable model file in this version";
+    return;
+  }
+  ui.status.textContent = `Resolving download path for ${model.name || "LoRA"}…`;
+  try {
+    const resolvedResponse = await api.fetchApi("/civitai-manager/api/resolve-path", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "lora", model, version, file, overrides: {} }),
+    });
+    const resolvedData = await resolvedResponse.json();
+    if (!resolvedResponse.ok || resolvedData?.success === false) {
+      throw new Error(resolvedData?.error || `Path resolution failed (${resolvedResponse.status})`);
+    }
+    const resolution = resolvedData.resolution || {};
+    const downloadResponse = await api.fetchApi("/civitai-manager/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "lora", model, version, file, overrides: {} }),
+    });
+    const downloadData = await downloadResponse.json();
+    if (!downloadResponse.ok || downloadData?.success === false) {
+      throw new Error(downloadData?.error || `Download queue failed (${downloadResponse.status})`);
+    }
+    if (addToStack) {
+      const localName = String(resolution.relative_path || resolution.filename || file.name || "");
+      if (!localName) throw new Error("Download queued, but no local model path was returned");
+      const stack = node.__illStack || (node.__illStack = []);
+      if (!stack.some((item) => item.name.toLowerCase() === localName.toLowerCase())) {
+        stack.push({
+          name: localName.replaceAll("\\", "/"),
+          strength_model: 1,
+          strength_clip: 1,
+          on: true,
+          trigger: (version.trainedWords || []).join(", "),
+          preset: "default",
+          trigger_loaded: true,
+        });
+        commit(node);
+        renderStack(node);
+      }
+    }
+    ui.status.textContent = addToStack
+      ? "Download queued and added to stack; it loads after the file finishes downloading"
+      : `Download queued: ${model.name || file.name}`;
+  } catch (error) {
+    ui.status.textContent = String(error?.message || error);
+  }
 }
 
 function cardButton(node, item) {
@@ -634,17 +808,31 @@ function attachGallery(node) {
 
   const bar = document.createElement("div");
   bar.className = "ill-gal-bar";
+  const localMode = actionButton("Local", () => setGalleryMode(node, "local"));
+  const discoverMode = actionButton("Civitai", () => setGalleryMode(node, "discover"));
   const search = document.createElement("input");
   search.className = "ill-gal-search";
   search.type = "search";
   search.placeholder = "Filter by name";
+    const sort = document.createElement("select");
+    sort.className = "ill-gal-sort";
+    sort.hidden = true;
+  for (const name of ["Highest Rated", "Most Downloaded", "Newest"]) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    sort.appendChild(option);
+  }
   const refresh = actionButton("Refresh", () => {
-    ui.status.textContent = "Refreshing…";
-    loadCatalog(true)
-      .then(() => renderGrid(node))
-      .catch((err) => {
-        ui.status.textContent = String(err);
-      });
+    if (ui.mode === "discover") void loadDiscover(node, true);
+    else {
+      ui.status.textContent = "Refreshing…";
+      loadCatalog(true)
+        .then(() => renderGrid(node))
+        .catch((err) => {
+          ui.status.textContent = String(err);
+        });
+    }
   });
   const toggle = actionButton("Hide gallery", () => {
     ui.open = !ui.open;
@@ -653,10 +841,10 @@ function attachGallery(node) {
     toggle.textContent = ui.open ? "Hide gallery" : "Show gallery";
     fit(node);
   });
-  const status = document.createElement("div");
+    const status = document.createElement("div");
   status.className = "ill-gal-status";
   status.textContent = "Loading LoRAs…";
-  bar.append(search, refresh, toggle, status);
+  bar.append(localMode, discoverMode, search, sort, refresh, toggle, status);
 
   const stackHead = document.createElement("div");
   stackHead.className = "ill-stack-head";
@@ -676,7 +864,10 @@ function attachGallery(node) {
 
   const ui = {
     root,
+    localMode,
+    discoverMode,
     search,
+    sort,
     status,
     stackHead,
     stack,
@@ -684,14 +875,30 @@ function attachGallery(node) {
     grid,
     folder: "",
     query: "",
+    mode: "local",
+    discoverQuery: "",
+    discoverItems: [],
+    discoverCursor: "",
+    discoverLoading: false,
+    discoverError: "",
+    discoverSort: "Highest Rated",
     open: true,
   };
   node.__illGallery = ui;
+  localMode.classList.add("ill-mode-active");
   let searchTimer = 0;
   search.addEventListener("input", () => {
-    ui.query = search.value;
+    if (ui.mode === "discover") ui.discoverQuery = search.value;
+    else ui.query = search.value;
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => renderGrid(node), 160);
+    searchTimer = window.setTimeout(() => {
+      if (ui.mode === "discover") void loadDiscover(node, true);
+      else renderGrid(node);
+    }, ui.mode === "discover" ? 350 : 160);
+  });
+  sort.addEventListener("change", () => {
+    ui.discoverSort = sort.value;
+    if (ui.mode === "discover") void loadDiscover(node, true);
   });
   renderStack(node);
   fit(node);

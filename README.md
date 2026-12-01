@@ -6,7 +6,7 @@ Custom model loaders that show **preview image + activation/prompt info right on
 
 - **Illustrious Checkpoint Loader** — loads a checkpoint, with `preview` (IMAGE) and `info` (STRING) outputs from the sidecar files.
 - **Illustrious LoRA Loader** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
-- **Illustrious LoRA Gallery** — card grid of your LoRA folders. Click a preview to stack that LoRA, click again to remove it. Each stacked LoRA keeps its own model strength, clip strength, and trigger; `activation` joins the stacked triggers.
+- **Illustrious LoRA Gallery** — switch between a local folder/tag browser and Civitai Discover. Click a local preview to stack that LoRA; search Civitai and queue downloads from the same node. Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text; `activation` joins the stack.
 - **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). The `prompt` output joins the stack with your chosen separator. The library is saved in ComfyUI's user folder.
 - **Illustrious Model Info** — read a checkpoint/LoRA preview + activation + info text without loading weights.
 
@@ -18,7 +18,7 @@ Custom model loaders that show **preview image + activation/prompt info right on
 
 Any model works; models with sidecars show previews and trigger info, models without just load normally.
 
-The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. **Open in CivitaiManager** jumps to the matching local LoRA in the Manager Library when CivitaiManager is installed.
+The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. **Open in CivitaiManager** jumps to the matching local LoRA in the Manager Library when CivitaiManager is installed. Civitai Discover uses CivitaiManager's local search/download API, so install both extensions to enable online search and downloads.
 
 ## Example workflow
 
