@@ -2124,7 +2124,9 @@ class GalleryApp {
         strength_clip: resource.weight ?? 1,
         trigger_loaded: true,
       });
-      this.setStatus(added ? `Added ${name} to stack` : `Could not add ${name} (not found locally?)`, !added);
+      // `added===false` here usually means already in the stack; don't show an error.
+      const dup = !added && (target.__illStack || []).some((e) => String(e.name).replace(/\\/g, "/").toLowerCase() === String(local?.name || name).replace(/\\/g, "/").toLowerCase());
+      this.setStatus(added ? `Added ${name} to stack` : dup ? `${name} is already in the stack` : `Could not add ${name}`, false);
       return;
     }
     // prompt-like resources -> prompt stacker (combined) 
