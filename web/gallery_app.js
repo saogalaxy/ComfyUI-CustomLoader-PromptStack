@@ -1852,22 +1852,40 @@ class GalleryApp {
         this.setStatus("Deleted local model");
       } catch (error) { this.setStatus(String(error?.message || error), true); }
     }, "ng-danger"));
-    // Move local model to another folder (fork parity)
-    links.append(button("Move to folder…", async () => {
-      const currentFolder = String(item.folder || "").replace(/\\/g, "/");
-      const dest = window.prompt(`Move "${item.name}" to folder.\nRelative to the model root, or an absolute path.\nBlank = root.`, currentFolder);
-      if (dest == null) return;
-      let destFolder = dest.trim().replace(/\\/g, "/");
-      let destRoot = "";
-      // absolute path -> destination root, no subfolder
-      if (/^([a-zA-Z]:[\\/]|\/|~)/.test(dest.trim())) { destRoot = dest.trim(); destFolder = ""; }
+    // Move local model to another folder (fork parity). Inline picker (no
+    // window.prompt — not supported in ComfyUI Desktop/Electron).
+    const moveBtn = button("Move to folder…", () => { movePanel.hidden = !movePanel.hidden; if (!movePanel.hidden) refreshMoveTree(); }, "ng-button");
+    links.appendChild(moveBtn);
+    const movePanel = el("div", "ng-move-panel");
+    movePanel.hidden = true;
+    const moveTree = el("div", "ng-dl-folder-tree ng-move-tree");
+    const moveSub = el("input", "ng-input ng-mini-input");
+    moveSub.type = "text";
+    moveSub.placeholder = "destination folder (relative), blank = root";
+    moveSub.value = String(item.folder || "").replace(/\\/g, "/");
+    const moveRoot = el("input", "ng-input ng-mini-input");
+    moveRoot.type = "text";
+    moveRoot.placeholder = "destination root (absolute, optional)";
+    const moveStatus = el("div", "ng-note");
+    const moveTarget = el("div", "ng-note ng-dl-target");
+    const refreshMoveTree = () => { this.renderMoveFolderTree(moveTree, kind, item, moveSub, moveTarget); };
+    const updateTarget = () => { moveTarget.textContent = `→ ${(moveRoot.value.trim() || "model root")}${moveSub.value.trim() ? "/" + moveSub.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") : ""}`; };
+    moveSub.addEventListener("input", () => { updateTarget(); refreshMoveTree(); });
+    moveRoot.addEventListener("input", updateTarget);
+    const moveGo = button("Move", async () => {
+      let destFolder = moveSub.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      let destRoot = moveRoot.value.trim();
+      moveStatus.textContent = "Moving…";
       try {
         const data = await postJson("/illustrious/gallery/local/move", { kind, name: item.name, dest_folder: destFolder, ...(destRoot ? { dest_root: destRoot, target_root: destRoot } : {}) });
         this.selected.local = null;
         await this.loadLocal(true);
         this.setStatus(`Moved to ${data.dest_dir || data.dest_folder || "folder"}`);
-      } catch (error) { this.setStatus(String(error?.message || error), true); }
-    }, "ng-button"));
+      } catch (error) { moveStatus.textContent = String(error?.message || error); this.setStatus(String(error?.message || error), true); }
+    }, "ng-primary");
+    movePanel.append(el("label", "ng-field-label", "Move to folder"), moveTree, moveSub, moveRoot, moveTarget, moveGo, moveStatus);
+    updateTarget();
+    wrap.appendChild(movePanel);
     wrap.appendChild(links);
     if (kind === "loras") {
       const inStack = this.stackForNode().some((entry) => String(entry.name).toLowerCase() === String(item.name).toLowerCase());
@@ -2374,6 +2392,60 @@ class GalleryApp {
     // root change also updates target preview
     rootSelect.addEventListener("change", () => this.updateDownloadTarget(model, kind, targetEl));
     return wrap;
+  }
+
+  // Folder tree for moving a local model; selecting a folder sets destination.
+  renderMoveFolderTree(host, kind, item, subInput, targetEl) {
+    if (!host) return;
+    const items = this.localItems?.[kind] || [];
+    const set = new Set();
+    for (const it of items) {
+      const parts = String(it.folder || "").split("/").filter(Boolean);
+      let p = "";
+      for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); }
+    }
+    const current = (subInput?.value || "").replace(/\\/g, "/").replace(/\/+$/g, "");
+    if (current) { const parts = current.split("/").filter(Boolean); let p = ""; for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); } }
+    if (!this.moveExpandedFolders) this.moveExpandedFolders = {};
+    const children = new Map();
+    for (const path of set) {
+      const slash = path.lastIndexOf("/");
+      const parent = slash >= 0 ? path.slice(0, slash) : "";
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(path);
+    }
+    for (const list of children.values()) list.sort((a, b) => a.localeCompare(b));
+    const expanded = this.moveExpandedFolders;
+    host.replaceChildren();
+    const mkSelect = (path, label, active) => {
+      const b = el("button", `ng-dl-folder${active ? " active" : ""}`, label);
+      b.type = "button";
+      b.title = path || "(root)";
+      b.addEventListener("click", () => {
+        if (subInput) subInput.value = path;
+        if (targetEl) targetEl.textContent = `→ ${path || "model root"}`;
+        host.querySelectorAll(".ng-dl-folder").forEach((n) => n.classList.remove("active"));
+        b.classList.add("active");
+        this.renderMoveFolderTree(host, kind, item, subInput, targetEl);
+      });
+      return b;
+    };
+    const renderNode = (path, depth) => {
+      const kids = children.get(path) || [];
+      const hasChildren = kids.length > 0;
+      const isExpanded = expanded[path] === true;
+      const row = el("div", "ng-dl-folder-row");
+      row.style.paddingLeft = `${6 + depth * 12}px`;
+      const caret = el("button", `ng-folder-caret${hasChildren ? "" : " leaf"}`, hasChildren ? (isExpanded ? "▾" : "▸") : "");
+      caret.type = "button";
+      caret.tabIndex = hasChildren ? 0 : -1;
+      caret.addEventListener("click", (event) => { event.stopPropagation(); if (!hasChildren) return; expanded[path] = !isExpanded; this.renderMoveFolderTree(host, kind, item, subInput, targetEl); });
+      row.append(caret, mkSelect(path, path.split("/").pop(), current === path));
+      host.appendChild(row);
+      if (hasChildren && isExpanded) for (const child of kids) renderNode(child, depth + 1);
+    };
+    host.appendChild(mkSelect("", "(root)", !current));
+    for (const top of children.get("") || []) renderNode(top, 0);
   }
 
   renderDownloadFolderTree(host, kind, subInput, model, targetEl, refresh) {
