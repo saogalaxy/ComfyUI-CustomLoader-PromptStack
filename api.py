@@ -41,8 +41,8 @@ def _register():
     async def illustrious_info(request):
         kind = request.rel_url.query.get("kind", "loras")
         name = request.rel_url.query.get("name", "")
-        if kind not in ("loras", "checkpoints"):
-            return _ok_json({"error": "kind must be loras or checkpoints"})
+        if kind not in ("loras", "checkpoints", "unet"):
+            return _ok_json({"error": "kind must be loras, checkpoints, or unet"})
         path = resolve_model_path(kind, name)
         if not path:
             return _ok_json({"error": "not found", "name": name, "kind": kind})

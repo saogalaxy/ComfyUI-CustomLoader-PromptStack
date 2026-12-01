@@ -305,7 +305,7 @@ async function saveStackItem(node, item) {
   }
 }
 
-// External API for other extensions (e.g. CivitaiManager photo prompts).
+// External API for other extensions (e.g. the Node Gallery photo viewer).
 // Goes through the same read/commit/render cycle as the built-in UI so the
 // entry shows up immediately and survives the next interaction.
 function pushStackEntry(node, entry) {

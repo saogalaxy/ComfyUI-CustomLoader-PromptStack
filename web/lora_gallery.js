@@ -476,17 +476,6 @@ function renderStack(node) {
     const actions = document.createElement("div");
     actions.className = "ill-row-actions";
     actions.append(
-      actionButton("Open in CivitaiManager", async () => {
-        const bridge = window.__civitaiManagerAPI?.openLibraryAsset;
-        if (typeof bridge !== "function") {
-          status.style.color = "#f99";
-          status.textContent = "CivitaiManager is not loaded";
-          return;
-        }
-        const found = await bridge(item.name);
-        status.style.color = found ? "#9c9" : "#f99";
-        status.textContent = found ? "Opened local LoRA in CivitaiManager" : "LoRA was not found in the Manager library";
-      }),
       actionButton("Up", () => moveItem(node, index, -1)),
       actionButton("Down", () => moveItem(node, index, 1)),
       actionButton("Remove", () => {
@@ -1522,6 +1511,10 @@ function closeGalleryOverlay(node) {
 function openGalleryOverlay(node) {
   const ui = node?.__illGallery;
   if (!ui) return;
+  if (window.__nodeGalleryApp?.open) {
+    window.__nodeGalleryApp.open(node);
+    return;
+  }
   if (ui.overlay) return;
 
   const overlay = document.createElement("div");
@@ -1788,5 +1781,54 @@ window.__illGalleryAPI = Object.assign(window.__illGalleryAPI || {}, {
     readCombinedPromptStack(node);
     renderLauncherPromptStack(node);
     return true;
+  },
+  getStack(node) {
+    if (!node) return [];
+    readStack(node);
+    return (node.__illStack || []).map((item) => ({ ...item }));
+  },
+  addStackItem(node, item) {
+    if (!node || !item?.name) return false;
+    readStack(node);
+    const name = String(item.name).replaceAll("\\", "/");
+    const stack = node.__illStack || (node.__illStack = []);
+    if (stack.some((entry) => String(entry.name).toLowerCase() === name.toLowerCase())) return false;
+    stack.push({
+      name,
+      strength_model: Number(item.strength_model ?? item.strength ?? 1),
+      strength_clip: Number(item.strength_clip ?? item.strength_model ?? item.strength ?? 1),
+      on: item.on !== false,
+      trigger: String(item.trigger || ""),
+      preset: String(item.preset || "default"),
+      trigger_loaded: item.trigger_loaded !== false,
+    });
+    commit(node);
+    renderStack(node);
+    return true;
+  },
+  updateStackItem(node, name, updates) {
+    if (!node || !name) return false;
+    readStack(node);
+    const target = (node.__illStack || []).find((item) => String(item.name).toLowerCase() === String(name).toLowerCase());
+    if (!target) return false;
+    Object.assign(target, updates || {});
+    commit(node);
+    renderStack(node);
+    return true;
+  },
+  removeStackItem(node, name) {
+    if (!node || !name) return false;
+    readStack(node);
+    const before = (node.__illStack || []).length;
+    node.__illStack = (node.__illStack || []).filter((item) => String(item.name).toLowerCase() !== String(name).toLowerCase());
+    if (node.__illStack.length === before) return false;
+    commit(node);
+    renderStack(node);
+    return true;
+  },
+  commitStack(node) {
+    if (!node) return;
+    commit(node);
+    renderStack(node);
   },
 });

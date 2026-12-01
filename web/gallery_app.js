@@ -1,0 +1,2243 @@
+import { api } from "/scripts/api.js";
+import { app } from "/scripts/app.js";
+
+const LEVELS = [
+  { bit: 1, label: "PG" },
+  { bit: 2, label: "PG-13" },
+  { bit: 4, label: "R" },
+  { bit: 8, label: "X" },
+  { bit: 16, label: "XXX" },
+];
+const BASE_MODELS = ["Illustrious", "Pony", "NoobAI", "SDXL 1.0", "SD 1.5", "SD 3.5", "Flux.1 D", "Other"];
+const CATEGORIES = ["Character", "Style", "Concept", "Clothing", "Background", "Tool", "Poses", "Action"];
+const MODEL_SORTS = ["Highest Rated", "Most Downloaded", "Newest"];
+const PHOTO_SORTS = ["Most Reactions", "Most Comments", "Most Collected", "Newest", "Oldest"];
+const PERIODS = ["AllTime", "Year", "Month", "Week", "Day"];
+const KINDS = [
+  { id: "checkpoints", label: "Checkpoint" },
+  { id: "unet", label: "UNet" },
+  { id: "loras", label: "LoRA" },
+];
+const PREFS_KEY = "node-gallery-prefs-v1";
+
+const apps = new WeakMap();
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function svg(path) {
+  const holder = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  holder.setAttribute("viewBox", "0 0 20 20");
+  holder.setAttribute("fill", "none");
+  holder.setAttribute("stroke", "currentColor");
+  holder.setAttribute("stroke-width", "1.7");
+  holder.innerHTML = path;
+  return holder;
+}
+
+function button(label, onClick, className = "") {
+  const btn = el("button", `ng-button ${className}`.trim(), label);
+  btn.type = "button";
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function iconButton(label, title, onClick) {
+  const btn = el("button", "ng-icon-button", label);
+  btn.type = "button";
+  btn.title = title;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function stripHtml(html) {
+  if (!html) return "";
+  const div = document.createElement("div");
+  div.innerHTML = String(html);
+  return (div.textContent || "").trim();
+}
+
+function num(value) {
+  const n = Number(value || 0);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+function sizeLabel(kb) {
+  const n = Number(kb || 0);
+  if (!n) return "";
+  return n >= 1024 ? `${(n / 1024).toFixed(1)} MB` : `${Math.round(n)} KB`;
+}
+
+function fileLabel(name) {
+  return String(name || "").replaceAll("\\", "/").split("/").pop() || "";
+}
+
+function baseName(value) {
+  return String(value || "").replaceAll("\\", "/").split("/").pop().toLowerCase();
+}
+
+function normalizeName(value) {
+  return baseName(value).replace(/\.(safetensors|ckpt|pt|bin|pth)$/i, "").replace(/[_\-\s]+/g, " ").trim().toLowerCase();
+}
+
+function clampLevels(levels) {
+  const set = new Set((Array.isArray(levels) ? levels : []).map(Number).filter((bit) => LEVELS.some((level) => level.bit === bit)));
+  return LEVELS.filter((level) => set.has(level.bit)).map((level) => level.bit);
+}
+
+function levelMask(levels) {
+  return (Array.isArray(levels) ? levels : []).reduce((mask, bit) => mask | Number(bit || 0), 0);
+}
+
+function photoThumb(photo, width = 450) {
+  const original = String(photo?.url || "");
+  if (/\.gif(?:$|[?#])/i.test(original)) return original;
+  const url = String(photo?.thumbnail?.url || original);
+  if (!url) return "";
+  return `${url}${url.includes("?") ? "&" : "?"}width=${width}`;
+}
+
+function modelImage(model, width = 450) {
+  const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
+  for (const version of versions) {
+    for (const image of version?.images || []) {
+      if (image?.url && !/video/i.test(String(image.type || ""))) {
+        return `${image.url}${image.url.includes("?") ? "&" : "?"}width=${width}`;
+      }
+    }
+  }
+  return "";
+}
+
+function modelTypeIsLora(model) {
+  const type = String(model?.type || "").toUpperCase();
+  return type.includes("LORA") || type === "LOCON" || type === "DORA";
+}
+
+function versionOf(model, index = 0) {
+  const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
+  return versions[Math.max(0, Math.min(index, versions.length - 1))] || {};
+}
+
+function primaryFile(version, index = 0) {
+  const files = Array.isArray(version?.files) ? version.files : [];
+  if (!files.length) return {};
+  const primary = files.find((file) => file?.primary);
+  if (index === 0 && primary) return primary;
+  return files[Math.max(0, Math.min(index, files.length - 1))] || {};
+}
+
+function loadPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePrefs(prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* ignore */
+  }
+}
+
+class GalleryApp {
+  constructor(node) {
+    this.node = node;
+    this.prefs = loadPrefs();
+    this.settings = null;
+    this.view = this.prefs.view || "discover";
+    this.kind = KINDS.some((item) => item.id === this.prefs.kind) ? this.prefs.kind : "loras";
+    this.query = this.prefs.query || "";
+    this.sort = this.prefs.sort || (this.view === "photos" ? PHOTO_SORTS[0] : MODEL_SORTS[0]);
+    if (this.view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
+    if (this.view !== "photos" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
+    this.period = this.prefs.period || "AllTime";
+    this.levels = clampLevels(this.prefs.levels || [1, 2]);
+    this.hideInstalled = Boolean(this.prefs.hideInstalled);
+    this.hideEarlyAccess = Boolean(this.prefs.hideEarlyAccess);
+    this.hideVideos = Boolean(this.prefs.hideVideos);
+    this.baseModel = this.prefs.baseModel || "";
+    this.category = this.prefs.category || "";
+    this.tag = this.prefs.tag || "";
+    this.localBase = this.prefs.localBase || "";
+    this.localTag = this.prefs.localTag || "";
+    this.localFolder = this.prefs.localFolder || "";
+    this.favoriteFolder = this.prefs.favoriteFolder || "";
+    this.mutedCreators = Array.isArray(this.prefs.mutedCreators) ? this.prefs.mutedCreators : [];
+    this.revealed = new Set();
+    this.photoBase = "";
+    this.discoverItems = [];
+    this.discoverCursor = "";
+    this.discoverLoading = false;
+    this.discoverQueued = false;
+    this.discoverError = "";
+    this.photoItems = [];
+    this.photoCursor = "";
+    this.photoLoading = false;
+    this.photoQueued = false;
+    this.photoError = "";
+    this.localItems = { loras: null, checkpoints: null, unet: null };
+    this.localLoadingKinds = new Set();
+    this.localAllRequested = false;
+    this.favoriteStore = { folders: [], items: [] };
+    this.favoriteLoading = false;
+    this.downloadItems = [];
+    this.downloadTimer = 0;
+    this.downloadsLoading = false;
+    this.completedDownloads = new Set();
+    this.downloadBaselineReady = false;
+    this.selected = { model: null, local: null, photo: null, favorite: null };
+    this.versionIndex = 0;
+    this.fileIndex = 0;
+    this.timer = 0;
+    this.toastTimer = 0;
+    this.build();
+    this.bind();
+  }
+
+  // ---------------------------------------------------------------- shell
+
+  build() {
+    this.root = el("div", "ng-overlay");
+    this.root.hidden = true;
+    this.root.setAttribute("role", "dialog");
+    this.root.setAttribute("aria-modal", "true");
+    this.root.setAttribute("aria-label", "Node Gallery");
+
+    const shell = el("div", "ng-app");
+    const topbar = el("header", "ng-topbar");
+    const brand = el("div", "ng-brand");
+    brand.append(svg('<path d="m3 9 13-6 13 6-13 6L3 9Z"/><path d="m3 16 13 6 13-6M3 23l13 6 13-6"/>'), el("span", "", "Node Gallery"));
+
+    this.tabs = el("nav", "ng-tabs");
+    this.tabButtons = {};
+    for (const [id, label, icon] of [
+      ["discover", "Discover", '<circle cx="10" cy="10" r="7"/><path d="m13 7-2 4-4 2 2-4z"/>'],
+      ["photos", "Photos", '<path d="M2 5h16v12H2zM5 2h10v3H5z"/><path d="m5 13 3-3 2 2 2-2 3 3"/>'],
+      ["local", "Local", '<path d="M2 5h16v13H2zM2 5l3-3h5l2 3"/>'],
+      ["favorites", "Favorites", '<path d="m10 2 2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9L7.6 7z"/>'],
+      ["downloads", "Downloads", '<path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/>'],
+    ]) {
+      const btn = el("button", "ng-tab");
+      btn.type = "button";
+      btn.append(svg(icon), el("span", "", label));
+      btn.addEventListener("click", () => this.setView(id));
+      this.tabButtons[id] = btn;
+      this.tabs.appendChild(btn);
+    }
+
+    const spacer = el("div", "ng-spacer");
+    this.settingsButton = iconButton("⚙", "Gallery settings", () => this.setView("settings"));
+    const close = iconButton("×", "Close", () => this.close());
+    topbar.append(brand, this.tabs, spacer, this.settingsButton, close);
+
+    const content = el("main", "ng-content");
+    this.sidebar = el("aside", "ng-sidebar");
+    const browse = el("section", "ng-browse");
+
+    this.toolbar = el("div", "ng-toolbar");
+    this.kindTabs = el("div", "ng-kind-tabs");
+    this.kindButtons = {};
+    for (const kind of KINDS) {
+      const btn = el("button", "ng-kind", kind.label);
+      btn.type = "button";
+      btn.addEventListener("click", () => this.setKind(kind.id));
+      this.kindButtons[kind.id] = btn;
+      this.kindTabs.appendChild(btn);
+    }
+
+    this.search = el("input", "ng-search");
+    this.search.type = "search";
+    this.search.placeholder = "Search";
+    this.search.addEventListener("input", () => {
+      this.query = this.search.value;
+      this.persist();
+      window.clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => {
+        if (this.view === "discover") this.loadDiscover(true);
+        else if (this.view === "photos") this.loadPhotos(true);
+        else this.renderResults();
+      }, 350);
+    });
+    this.search.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      if (this.view === "discover") this.loadDiscover(true);
+      else if (this.view === "photos") this.loadPhotos(true);
+      else this.renderResults();
+    });
+
+    this.sortSelect = el("select", "ng-select ng-small-select");
+    for (const name of MODEL_SORTS) this.sortSelect.appendChild(new Option(name, name));
+    this.sortSelect.addEventListener("change", () => {
+      this.sort = this.sortSelect.value;
+      this.persist();
+      if (this.view === "photos") this.loadPhotos(true);
+      else if (this.view === "discover") this.loadDiscover(true);
+    });
+
+    this.periodSelect = el("select", "ng-select ng-small-select");
+    for (const name of PERIODS) this.periodSelect.appendChild(new Option(name, name));
+    this.periodSelect.addEventListener("change", () => {
+      this.period = this.periodSelect.value;
+      this.persist();
+      if (this.view === "photos") this.loadPhotos(true);
+    });
+
+    this.refreshButton = iconButton("↻", "Refresh", () => this.refresh(true));
+    this.statusEl = el("div", "ng-status", "");
+    this.toolbar.append(this.kindTabs, this.search, this.sortSelect, this.periodSelect, this.refreshButton, this.statusEl);
+
+    this.chips = el("div", "ng-chips");
+    this.results = el("div", "ng-results");
+    browse.append(this.toolbar, this.chips, this.results);
+    this.detail = el("aside", "ng-detail");
+    content.append(this.sidebar, browse, this.detail);
+    shell.append(topbar, content);
+    this.root.appendChild(shell);
+
+    this.toast = el("div", "ng-toast", "");
+    this.root.appendChild(this.toast);
+  }
+
+  bind() {
+    this.onKey = (event) => {
+      if (event.key === "Escape") this.close();
+    };
+    this.root.addEventListener("mousedown", (event) => {
+      if (event.target === this.root) this.close();
+    });
+  }
+
+  open() {
+    document.body.appendChild(this.root);
+    this.root.hidden = false;
+    document.addEventListener("keydown", this.onKey, true);
+    this.ensureSettings().then(() => {
+      this.render();
+      this.loadView(true);
+      this.ensureAllLocal().catch(() => {});
+    }).catch(() => {
+      this.render();
+      this.loadView(true);
+      this.ensureAllLocal().catch(() => {});
+    });
+  }
+
+  close() {
+    window.clearTimeout(this.downloadTimer);
+    document.removeEventListener("keydown", this.onKey, true);
+    this.root.remove();
+    this.root.hidden = true;
+  }
+
+  persist() {
+    savePrefs({
+      view: this.view,
+      kind: this.kind,
+      query: this.query,
+      sort: this.sort,
+      period: this.period,
+      levels: this.levels,
+      hideInstalled: this.hideInstalled,
+      hideEarlyAccess: this.hideEarlyAccess,
+      hideVideos: this.hideVideos,
+      baseModel: this.baseModel,
+      category: this.category,
+      tag: this.tag,
+      localBase: this.localBase,
+      localTag: this.localTag,
+      localFolder: this.localFolder,
+      favoriteFolder: this.favoriteFolder,
+      mutedCreators: this.mutedCreators,
+    });
+  }
+
+  setStatus(text, isError = false) {
+    this.statusEl.textContent = text || "";
+    this.statusEl.style.color = isError ? "#ff9e9e" : "";
+    window.clearTimeout(this.toastTimer);
+    if (isError && text) {
+      this.toast.textContent = text;
+      this.toast.classList.add("visible");
+      this.toastTimer = window.setTimeout(() => this.toast.classList.remove("visible"), 4200);
+    }
+  }
+
+  // ---------------------------------------------------------------- navigation
+
+  setView(view) {
+    if (!["discover", "photos", "local", "favorites", "downloads", "settings"].includes(view)) return;
+    this.view = view;
+    if (view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
+    if (view === "discover" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
+    this.persist();
+    this.render();
+    this.loadView(true);
+  }
+
+  setKind(kind) {
+    if (!KINDS.some((item) => item.id === kind)) return;
+    this.kind = kind;
+    this.versionIndex = 0;
+    this.fileIndex = 0;
+    this.selected.model = null;
+    this.selected.local = null;
+    this.persist();
+    this.render();
+    this.loadView(true);
+  }
+
+  refresh(force = false) {
+    this.loadView(force);
+  }
+
+  loadView(force) {
+    if (this.view === "discover") {
+      this.ensureLocalData();
+      if (force || !this.discoverItems.length) this.loadDiscover(true);
+      else this.renderResults();
+    } else if (this.view === "photos") {
+      if (force || !this.photoItems.length) this.loadPhotos(true);
+      else this.renderResults();
+    } else if (this.view === "local") {
+      this.ensureLocalData(force);
+    } else if (this.view === "favorites") {
+      this.loadFavorites(force);
+    } else if (this.view === "downloads") {
+      this.loadDownloads();
+    } else if (this.view === "settings") {
+      this.loadSettings();
+    }
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  render() {
+    for (const [id, btn] of Object.entries(this.tabButtons)) {
+      btn.classList.toggle("active", id === this.view);
+    }
+    this.settingsButton.classList.toggle("active", this.view === "settings");
+    const showKinds = this.view === "discover" || this.view === "local";
+    this.kindTabs.hidden = !showKinds;
+    for (const [id, btn] of Object.entries(this.kindButtons)) {
+      btn.classList.toggle("active", id === this.kind);
+    }
+    this.search.hidden = this.view === "downloads" || this.view === "settings";
+    this.sortSelect.hidden = this.view !== "discover" && this.view !== "photos";
+    this.periodSelect.hidden = this.view !== "photos";
+    this.refreshButton.hidden = this.view === "settings";
+    if (this.search.value !== this.query && document.activeElement !== this.search) this.search.value = this.query;
+    this.search.placeholder = this.view === "discover"
+      ? "Search Civitai models"
+      : this.view === "local"
+        ? "Filter installed models"
+        : this.view === "favorites"
+          ? "Search favorites"
+          : "Search Civitai photos";
+    if (this.sort !== this.sortSelect.value) this.sortSelect.value = this.sort;
+    if (this.period !== this.periodSelect.value) this.periodSelect.value = this.period;
+    this.updateSortOptions();
+    this.renderSidebar();
+    this.renderChips();
+    this.renderResults();
+    this.renderDetail();
+  }
+
+  updateSortOptions() {
+    const applicable = this.view === "photos" || this.view === "discover";
+    const options = this.view === "photos" ? PHOTO_SORTS : MODEL_SORTS;
+    if (applicable && !options.includes(this.sort)) this.sort = options[0];
+    const signature = options.join("|");
+    if (this.sortSelect.dataset.options !== signature) {
+      this.sortSelect.replaceChildren();
+      for (const name of options) this.sortSelect.appendChild(new Option(name, name));
+      this.sortSelect.dataset.options = signature;
+    }
+    if (applicable) this.sortSelect.value = this.sort;
+  }
+
+  renderSidebar() {
+    this.sidebar.replaceChildren();
+    const addGroup = (title, content, extra) => {
+      const group = el("section", "ng-filter-group");
+      const head = el("div", "ng-filter-head");
+      head.append(el("h3", "", title));
+      if (extra) head.appendChild(extra);
+      group.append(head, content);
+      this.sidebar.appendChild(group);
+    };
+    const reset = button("Reset", () => this.resetFilters(), "ng-link");
+    const title = el("div", "ng-filter-title");
+    title.append(el("span", "", "Filters"), reset);
+    this.sidebar.appendChild(title);
+
+    if (this.view === "discover") {
+      addGroup("Base model", this.buildSelect([["", "All base models"], ...this.baseModelOptions().map((name) => [name, name])], this.baseModel, (value) => {
+        this.baseModel = value;
+        this.persist();
+        this.loadDiscover(true);
+      }));
+      addGroup("Category", this.buildSelect([["", "All categories"], ...CATEGORIES.map((name) => [name, name])], this.category, (value) => {
+        this.category = value;
+        this.persist();
+        this.loadDiscover(true);
+      }));
+      const tag = el("input", "ng-input");
+      tag.placeholder = "Tag, e.g. character";
+      tag.value = this.tag;
+      tag.addEventListener("change", () => {
+        this.tag = tag.value.trim();
+        this.persist();
+        this.loadDiscover(true);
+      });
+      addGroup("Search tag", tag);
+      addGroup("Content levels", this.buildLevels());
+      const options = el("div", "ng-filter-options");
+      options.append(
+        this.buildCheckbox("Hide early access", this.hideEarlyAccess, (checked) => {
+          this.hideEarlyAccess = checked;
+          this.persist();
+          this.renderResults();
+        }),
+        this.buildCheckbox("Hide installed", this.hideInstalled, (checked) => {
+          this.hideInstalled = checked;
+          this.persist();
+          this.renderResults();
+        }),
+      );
+      addGroup("Result options", options);
+    } else if (this.view === "photos") {
+      addGroup("Content levels", this.buildLevels());
+      addGroup("Base model", this.buildSelect([["", "All base models"], ...this.photoBaseOptions().map((name) => [name, name])], this.photoBase, (value) => {
+        this.photoBase = value;
+        this.renderResults();
+      }));
+      const options = el("div", "ng-filter-options");
+      options.append(this.buildCheckbox("Hide videos", this.hideVideos, (checked) => {
+        this.hideVideos = checked;
+        this.persist();
+        this.renderResults();
+      }));
+      addGroup("Media", options);
+      const muted = el("div", "ng-muted-list");
+      if (!this.mutedCreators.length) {
+        muted.appendChild(el("div", "ng-note", "No muted creators."));
+      } else {
+        for (const name of this.mutedCreators) {
+          const row = el("div", "ng-muted-row");
+          row.append(el("span", "", name), button("Unmute", () => {
+            this.mutedCreators = this.mutedCreators.filter((item) => item !== name);
+            this.persist();
+            this.render();
+          }, "ng-mini"));
+          muted.appendChild(row);
+        }
+      }
+      addGroup("Muted creators", muted);
+    } else if (this.view === "local") {
+      addGroup("Folder", this.buildFolderTree());
+      addGroup("Base model", this.buildSelect([["", "All base models"], ...this.localBaseOptions().map((name) => [name, name])], this.localBase, (value) => {
+        this.localBase = value;
+        this.persist();
+        this.renderResults();
+      }));
+      addGroup("Tag", this.buildSelect([["", "All tags"], ...this.localTagOptions().map((name) => [name, name])], this.localTag, (value) => {
+        this.localTag = value;
+        this.persist();
+        this.renderResults();
+      }));
+    } else if (this.view === "favorites") {
+      addGroup("Folders", this.buildFavoriteFolders(), button("+ Folder", () => this.createFavoriteFolder(), "ng-link"));
+    } else if (this.view === "downloads") {
+      const active = this.downloadItems.filter((job) => ["queued", "downloading"].includes(job.status)).length;
+      addGroup("Queue", el("div", "ng-note", `${active} active · ${this.downloadItems.length - active} finished`));
+      addGroup("History", el("div", "ng-note", "Stored locally by Node Gallery."));
+    } else {
+      addGroup("Settings", el("div", "ng-note", "Civitai key and download folders are stored in your ComfyUI user folder."));
+    }
+  }
+
+  renderChips() {
+    this.chips.replaceChildren();
+    const add = (text, onRemove) => {
+      const chip = el("span", "ng-chip", text);
+      if (onRemove) {
+        const x = el("button", "ng-chip-x", "×");
+        x.type = "button";
+        x.addEventListener("click", onRemove);
+        chip.appendChild(x);
+      }
+      this.chips.appendChild(chip);
+    };
+    if (this.view === "discover") {
+      if (this.baseModel) add(`Base: ${this.baseModel}`, () => { this.baseModel = ""; this.persist(); this.render(); this.loadDiscover(true); });
+      if (this.category) add(`Category: ${this.category}`, () => { this.category = ""; this.persist(); this.render(); this.loadDiscover(true); });
+      if (this.tag) add(`Tag: ${this.tag}`, () => { this.tag = ""; this.persist(); this.render(); this.loadDiscover(true); });
+      if (this.hideInstalled) add("Hiding installed", () => { this.hideInstalled = false; this.persist(); this.render(); });
+      if (this.hideEarlyAccess) add("Hiding early access", () => { this.hideEarlyAccess = false; this.persist(); this.render(); });
+    } else if (this.view === "photos") {
+      if (this.photoBase) add(`Base: ${this.photoBase}`, () => { this.photoBase = ""; this.render(); });
+      if (this.hideVideos) add("Hiding videos", () => { this.hideVideos = false; this.persist(); this.render(); });
+    } else if (this.view === "local") {
+      if (this.localFolder) add(`Folder: ${this.localFolder}`, () => { this.localFolder = ""; this.persist(); this.render(); });
+      if (this.localBase) add(`Base: ${this.localBase}`, () => { this.localBase = ""; this.persist(); this.render(); });
+      if (this.localTag) add(`Tag: ${this.localTag}`, () => { this.localTag = ""; this.persist(); this.render(); });
+    } else if (this.view === "favorites") {
+      const name = this.favoriteFolderName();
+      if (name) add(`Folder: ${name}`, () => { this.favoriteFolder = ""; this.persist(); this.render(); });
+    }
+    this.chips.hidden = !this.chips.childElementCount;
+  }
+
+  renderResults() {
+    this.results.replaceChildren();
+    if (this.view === "discover") this.renderModelGrid();
+    else if (this.view === "photos") this.renderPhotoGrid();
+    else if (this.view === "local") this.renderLocalGrid();
+    else if (this.view === "favorites") this.renderFavoriteGrid();
+    else if (this.view === "downloads") this.renderDownloads();
+    else this.renderSettings();
+  }
+
+  renderDetail() {
+    this.detail.replaceChildren();
+    if (this.view === "downloads" || this.view === "settings") {
+      this.detail.appendChild(this.emptyDetail("Nothing selected"));
+      return;
+    }
+    if (this.view === "photos") {
+      if (this.selected.photo) this.detail.appendChild(this.renderPhotoDetail(this.selected.photo));
+      else this.detail.appendChild(this.emptyDetail("Select a photo"));
+      return;
+    }
+    if (this.view === "favorites") {
+      if (this.selected.favorite) this.detail.appendChild(this.renderFavoriteDetail(this.selected.favorite));
+      else this.detail.appendChild(this.emptyDetail("Select a favorite"));
+      return;
+    }
+    if (this.view === "local") {
+      if (this.selected.local) this.detail.appendChild(this.renderLocalDetail(this.selected.local));
+      else this.detail.appendChild(this.emptyDetail("Select an installed model"));
+      return;
+    }
+    if (this.selected.model) this.detail.appendChild(this.renderModelDetail(this.selected.model));
+    else this.detail.appendChild(this.emptyDetail("Select a Civitai model"));
+  }
+
+  emptyDetail(message) {
+    const wrap = el("div", "ng-empty-detail");
+    wrap.append(el("div", "ng-empty-icon", "◇"), el("p", "", message));
+    return wrap;
+  }
+
+  // ---------------------------------------------------------------- small builders
+
+  buildSelect(options, value, onChange) {
+    const select = el("select", "ng-select");
+    for (const [optionValue, label] of options) {
+      const option = new Option(label, optionValue);
+      select.appendChild(option);
+    }
+    select.value = value || "";
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  }
+
+  buildCheckbox(label, checked, onChange) {
+    const wrapper = el("label", "ng-check");
+    const input = el("input");
+    input.type = "checkbox";
+    input.checked = Boolean(checked);
+    input.addEventListener("change", () => onChange(input.checked));
+    wrapper.append(input, el("span", "", label));
+    return wrapper;
+  }
+
+  buildLevels() {
+    const wrap = el("div", "ng-filter-options");
+    for (const level of LEVELS) {
+      wrap.appendChild(this.buildCheckbox(level.label, this.levels.includes(level.bit), (checked) => {
+        const set = new Set(this.levels);
+        if (checked) set.add(level.bit);
+        else set.delete(level.bit);
+        this.levels = clampLevels([...set]);
+        this.persist();
+        if (this.view === "discover") this.renderResults();
+        else this.loadPhotos(true);
+      }));
+    }
+    return wrap;
+  }
+
+  buildFolderTree() {
+    const items = this.currentLocalItems();
+    const folders = new Map();
+    for (const item of items) {
+      const parts = String(item.folder || "").split("/").filter(Boolean);
+      for (let index = 0; index < parts.length; index += 1) {
+        const path = parts.slice(0, index + 1).join("/");
+        folders.set(path, (folders.get(path) || 0) + (index === parts.length - 1 ? 1 : 0));
+      }
+    }
+    const wrap = el("div", "ng-folder-tree");
+    const all = button(`All (${items.length})`, () => {
+      this.localFolder = "";
+      this.persist();
+      this.render();
+    }, this.localFolder ? "ng-folder" : "ng-folder active");
+    wrap.appendChild(all);
+    if (folders.size) {
+      const root = button(`Root (${items.filter((item) => !item.folder).length})`, () => {
+        this.localFolder = "/";
+        this.persist();
+        this.render();
+      }, this.localFolder === "/" ? "ng-folder active" : "ng-folder");
+      wrap.appendChild(root);
+    }
+    for (const path of [...folders.keys()].sort((a, b) => a.localeCompare(b))) {
+      const depth = path.split("/").length - 1;
+      const row = button(path.split("/").pop(), () => {
+        this.localFolder = path;
+        this.persist();
+        this.render();
+      }, this.localFolder === path ? "ng-folder active" : "ng-folder");
+      row.style.paddingLeft = `${8 + depth * 12}px`;
+      row.title = path;
+      wrap.appendChild(row);
+    }
+    return wrap;
+  }
+
+  buildFavoriteFolders() {
+    const wrap = el("div", "ng-folder-tree");
+    const items = this.favoriteStore.items || [];
+    const add = (id, label) => {
+      const row = button(label, () => {
+        this.favoriteFolder = id;
+        this.persist();
+        this.render();
+      }, this.favoriteFolder === id ? "ng-folder active" : "ng-folder");
+      wrap.appendChild(row);
+    };
+    add("", `All (${items.length})`);
+    add("__unfiled", `Unfiled (${items.filter((item) => !item.folder_id).length})`);
+    for (const folder of this.favoriteStore.folders || []) {
+      add(folder.id, `${folder.name} (${items.filter((item) => item.folder_id === folder.id).length})`);
+    }
+    if (this.favoriteFolder && !["", "__unfiled"].includes(this.favoriteFolder) && !(this.favoriteStore.folders || []).some((folder) => folder.id === this.favoriteFolder)) {
+      this.favoriteFolder = "";
+    }
+    if (!["", "__unfiled"].includes(this.favoriteFolder)) {
+      const actions = el("div", "ng-folder-actions");
+      actions.append(
+        button("Rename", () => this.renameFavoriteFolder(), "ng-mini"),
+        button("Delete", () => this.deleteFavoriteFolder(), "ng-mini"),
+      );
+      wrap.appendChild(actions);
+    }
+    return wrap;
+  }
+
+  // ---------------------------------------------------------------- option lists
+
+  baseModelOptions() {
+    const names = new Set([...BASE_MODELS, this.baseModel]);
+    for (const model of this.discoverItems) {
+      for (const version of model.modelVersions || []) {
+        const name = String(version.baseModel || "").trim();
+        if (name) names.add(name);
+      }
+    }
+    return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }
+
+  photoBaseOptions() {
+    const names = new Set([this.photoBase]);
+    for (const photo of this.photoItems) {
+      const name = String(photo.baseModel || "").trim();
+      if (name) names.add(name);
+    }
+    return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }
+
+  localBaseOptions() {
+    const names = new Set([this.localBase]);
+    for (const item of this.currentLocalItems()) {
+      const name = String(item.base_model || "").trim();
+      if (name) names.add(name);
+    }
+    return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }
+
+  localTagOptions() {
+    const names = new Set([this.localTag]);
+    for (const item of this.currentLocalItems()) {
+      for (const tag of item.tags || []) {
+        if (tag) names.add(String(tag));
+      }
+    }
+    return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }
+
+  // ---------------------------------------------------------------- data loading
+
+  async ensureSettings() {
+    if (this.settings) return this.settings;
+    return this.loadSettings();
+  }
+
+  async loadSettings() {
+    try {
+      const data = await getJson("/illustrious/gallery/settings");
+      this.settings = data;
+      if (!this.prefs.levels) this.levels = data.allow_nsfw ? LEVELS.map((level) => level.bit) : [1, 2];
+      return data;
+    } catch (error) {
+      this.setStatus(`Could not load settings: ${error.message || error}`, true);
+      return null;
+    }
+  }
+
+  async ensureLocalData(force = false) {
+    if (force || !this.localItems[this.kind]) await this.loadLocalKind(this.kind, force);
+    else this.renderResults();
+    this.ensureAllLocal().catch(() => {});
+  }
+
+  async ensureAllLocal(force = false) {
+    if (this.localAllRequested && !force) return;
+    this.localAllRequested = true;
+    await Promise.all(["loras", "checkpoints", "unet"].map((kind) => this.loadLocalKind(kind, force)));
+  }
+
+  async loadLocal(force = false) {
+    return this.loadLocalKind(this.kind, force);
+  }
+
+  async loadLocalKind(kind, force = false) {
+    if (!["loras", "checkpoints", "unet"].includes(kind)) return;
+    if (this.localLoadingKinds.has(kind)) return;
+    if (!force && this.localItems[kind]) return;
+    this.localLoadingKinds.add(kind);
+    const current = kind === this.kind;
+    if (current) this.setStatus("Loading installed models…");
+    try {
+      const data = await getJson(`/illustrious/gallery/local?kind=${encodeURIComponent(kind)}`);
+      this.localItems[kind] = Array.isArray(data.items) ? data.items : [];
+      if (current) this.setStatus(`${this.localItems[kind].length} installed`);
+      if (current) this.renderSidebar();
+      this.renderResults();
+    } catch (error) {
+      if (current) this.setStatus(`Could not load local models: ${error.message || error}`, true);
+    } finally {
+      this.localLoadingKinds.delete(kind);
+    }
+  }
+
+  async loadDiscover(reset = true) {
+    if (this.discoverLoading) {
+      this.discoverQueued = true;
+      return;
+    }
+    if (!reset && !this.discoverCursor) return;
+    this.discoverLoading = true;
+    this.discoverError = "";
+    if (reset) {
+      this.discoverItems = [];
+      this.discoverCursor = "";
+      this.selected.model = null;
+    }
+    this.setStatus("Searching Civitai…");
+    this.renderResults();
+    const params = new URLSearchParams({
+      kind: this.kind,
+      query: this.query.trim(),
+      sort: this.sort,
+      period: this.period,
+      limit: "40",
+    });
+    if (this.baseModel) params.set("baseModels", this.baseModel);
+    if (this.category) params.set("category", this.category);
+    if (this.tag) params.set("tag", this.tag);
+    if (!reset && this.discoverCursor) params.set("cursor", this.discoverCursor);
+    try {
+      const data = await getJson(`/illustrious/gallery/search?${params.toString()}`);
+      const seen = new Set(this.discoverItems.map((item) => String(item.id)));
+      for (const model of data.items || []) {
+        if (!seen.has(String(model.id))) {
+          seen.add(String(model.id));
+          this.discoverItems.push(model);
+        }
+      }
+      this.discoverCursor = data?.metadata?.nextCursor || "";
+      this.setStatus(`${this.discoverItems.length} models${this.discoverCursor ? " · more available" : ""}`);
+    } catch (error) {
+      this.discoverError = String(error?.message || error);
+      this.setStatus(`Civitai search failed: ${this.discoverError}`, true);
+    } finally {
+      this.discoverLoading = false;
+      this.renderSidebar();
+      this.renderResults();
+      if (this.discoverQueued) {
+        this.discoverQueued = false;
+        this.loadDiscover(true);
+      }
+    }
+  }
+
+  async loadPhotos(reset = true) {
+    if (this.photoLoading) {
+      this.photoQueued = true;
+      return;
+    }
+    if (!reset && !this.photoCursor) return;
+    this.photoLoading = true;
+    this.photoError = "";
+    if (reset) {
+      this.photoItems = [];
+      this.photoCursor = "";
+      this.selected.photo = null;
+    }
+    this.setStatus("Loading Civitai photos…");
+    this.renderResults();
+    const params = new URLSearchParams({
+      limit: "40",
+      sort: this.sort,
+      period: this.period,
+      browsingLevel: String(levelMask(this.levels) || 3),
+      nsfw: this.settings?.allow_nsfw ? "true" : "false",
+    });
+    if (!reset && this.photoCursor) params.set("cursor", this.photoCursor);
+    try {
+      const data = await getJson(`/illustrious/gallery/images?${params.toString()}`);
+      const seen = new Set(this.photoItems.map((item) => String(item.id)));
+      for (const photo of data.items || []) {
+        if (!seen.has(String(photo.id))) {
+          seen.add(String(photo.id));
+          this.photoItems.push(photo);
+        }
+      }
+      this.photoCursor = data?.metadata?.nextCursor || "";
+      this.setStatus(`${this.photoItems.length} photos${this.photoCursor ? " · more available" : ""}`);
+    } catch (error) {
+      this.photoError = String(error?.message || error);
+      this.setStatus(`Photo search failed: ${this.photoError}`, true);
+    } finally {
+      this.photoLoading = false;
+      this.renderSidebar();
+      this.renderResults();
+      if (this.photoQueued) {
+        this.photoQueued = false;
+        this.loadPhotos(true);
+      }
+    }
+  }
+
+  async loadFavorites(force = false) {
+    if (this.favoriteLoading) return;
+    this.favoriteLoading = true;
+    this.setStatus("Loading favorites…");
+    try {
+      const data = await getJson("/illustrious/gallery/favorites");
+      this.favoriteStore = { folders: data.folders || [], items: data.items || [] };
+      this.setStatus(`${this.favoriteStore.items.length} favorites`);
+      this.render();
+    } catch (error) {
+      this.setStatus(`Could not load favorites: ${error.message || error}`, true);
+    } finally {
+      this.favoriteLoading = false;
+    }
+  }
+
+  async loadDownloads() {
+    if (this.downloadsLoading) return;
+    this.downloadsLoading = true;
+    window.clearTimeout(this.downloadTimer);
+    try {
+      const data = await getJson("/illustrious/gallery/downloads");
+      this.downloadItems = Array.isArray(data.items) ? data.items : [];
+      const completed = this.downloadItems.filter((job) => job.status === "completed" && job.id);
+      if (!this.downloadBaselineReady) {
+        for (const job of completed) this.completedDownloads.add(job.id);
+        this.downloadBaselineReady = true;
+      } else {
+        for (const job of completed) {
+          if (this.completedDownloads.has(job.id)) continue;
+          this.completedDownloads.add(job.id);
+          this.loadLocalKind(job.kind || this.kind, true).catch(() => {});
+        }
+      }
+      this.renderResults();
+      if (this.view === "downloads") this.renderDetail();
+      const active = this.downloadItems.some((job) => ["queued", "downloading"].includes(job.status));
+      if (active && this.view === "downloads" && this.root.isConnected) {
+        this.downloadTimer = window.setTimeout(() => this.loadDownloads(), 2500);
+      }
+    } catch (error) {
+      this.setStatus(`Could not load downloads: ${error.message || error}`, true);
+    } finally {
+      this.downloadsLoading = false;
+    }
+  }
+
+  // ---------------------------------------------------------------- grids
+
+  renderModelGrid() {
+    const items = this.discoverItems.filter((model) => {
+      if (this.hideInstalled && this.modelInstalled(model)) return false;
+      if (this.hideEarlyAccess && (model.modelVersions || []).some((version) => version.availability === "EarlyAccess")) return false;
+      if (model.nsfw && !this.levels.some((bit) => bit >= 4)) return false;
+      return true;
+    });
+    if (this.discoverLoading && !items.length) {
+      this.results.appendChild(this.skeletonGrid());
+      return;
+    }
+    if (!items.length) {
+      this.results.appendChild(this.emptyState(this.discoverError || "No models matched these filters."));
+      return;
+    }
+    const grid = el("div", "ng-grid");
+    for (const model of items) grid.appendChild(this.buildModelCard(model));
+    this.results.appendChild(grid);
+    if (this.discoverCursor) this.results.appendChild(this.moreButton(() => this.loadDiscover(false)));
+  }
+
+  renderLocalGrid() {
+    const items = this.filteredLocalItems();
+    if (!items.length) {
+      this.results.appendChild(this.emptyState("No installed models matched these filters."));
+      return;
+    }
+    const grid = el("div", "ng-grid");
+    for (const item of items) grid.appendChild(this.buildLocalCard(item));
+    this.results.appendChild(grid);
+  }
+
+  renderFavoriteGrid() {
+    const items = this.filteredFavorites();
+    if (!items.length) {
+      this.results.appendChild(this.emptyState("No favorites here yet. Star a model in Discover or Local."));
+      return;
+    }
+    const grid = el("div", "ng-grid");
+    for (const item of items) grid.appendChild(this.buildFavoriteCard(item));
+    this.results.appendChild(grid);
+  }
+
+  renderPhotoGrid() {
+    const items = this.visiblePhotos();
+    if (this.photoLoading && !items.length) {
+      this.results.appendChild(this.skeletonGrid());
+      return;
+    }
+    if (!items.length) {
+      this.results.appendChild(this.emptyState(this.photoError || "No photos matched these filters."));
+      return;
+    }
+    const grid = el("div", "ng-photo-grid");
+    for (const photo of items) grid.appendChild(this.buildPhotoCard(photo));
+    this.results.appendChild(grid);
+    if (this.photoCursor) this.results.appendChild(this.moreButton(() => this.loadPhotos(false)));
+  }
+
+  renderDownloads() {
+    const jobs = [...this.downloadItems].sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+    const bar = el("div", "ng-download-bar");
+    bar.append(
+      el("span", "ng-note", `${jobs.filter((job) => ["queued", "downloading"].includes(job.status)).length} active · ${jobs.length} total`),
+      button("Clear finished", () => this.postDownloadAction({ action: "clear_finished" }), "ng-button"),
+    );
+    if (jobs.length) this.results.appendChild(bar);
+    if (!jobs.length) {
+      this.results.appendChild(this.emptyState("No downloads yet. Queue a model from Discover."));
+      return;
+    }
+    const list = el("div", "ng-download-list");
+    for (const job of jobs) list.appendChild(this.buildDownloadRow(job));
+    this.results.appendChild(list);
+  }
+
+  renderSettings() {
+    const data = this.settings || {};
+    const form = el("div", "ng-settings");
+    form.append(el("h2", "", "Gallery settings"), el("p", "ng-note", "The Civitai key is only used for this package. Download folders are registered with ComfyUI."));
+
+    const keyLabel = el("label", "ng-field-label", "Civitai API key");
+    const key = el("input", "ng-input");
+    key.type = "password";
+    key.placeholder = data.api_key_set ? "Saved key — leave blank to keep it" : "Optional; needed for restricted downloads";
+    const clearLabel = el("label", "ng-check");
+    const clear = el("input");
+    clear.type = "checkbox";
+    clearLabel.append(clear, el("span", "", "Clear saved key"));
+    const nsfwLabel = el("label", "ng-check");
+    const nsfw = el("input");
+    nsfw.type = "checkbox";
+    nsfw.checked = Boolean(data.allow_nsfw);
+    nsfwLabel.append(nsfw, el("span", "", "Allow NSFW results"));
+
+    const fields = el("div", "ng-settings-fields");
+    for (const [kind, label] of [["loras", "LoRA folder"], ["checkpoints", "Checkpoint folder"], ["unet", "UNet / diffusion folder"]]) {
+      const input = el("input", "ng-input");
+      input.value = data.download_dirs?.[kind] || "";
+      input.placeholder = data.roots?.[kind] || "ComfyUI default";
+      fields.append(el("label", "ng-field-label", label), input);
+      fields.lastChild.__kind = kind;
+      input.dataset.kind = kind;
+    }
+
+    const status = el("div", "ng-note", "");
+    const save = button("Save settings", async () => {
+      status.textContent = "Saving…";
+      try {
+        const payload = {
+          allow_nsfw: nsfw.checked,
+          clear_api_key: clear.checked,
+          download_dirs: {},
+        };
+        if (key.value.trim()) payload.civitai_api_key = key.value.trim();
+        for (const input of fields.querySelectorAll("input[data-kind]")) {
+          payload.download_dirs[input.dataset.kind] = input.value.trim();
+        }
+        const result = await postJson("/illustrious/gallery/settings", payload);
+        this.settings = result;
+        key.value = "";
+        clear.checked = false;
+        status.textContent = "Settings saved";
+        this.persist();
+        this.render();
+      } catch (error) {
+        status.textContent = String(error?.message || error);
+      }
+    }, "ng-primary");
+
+    form.append(keyLabel, key, clearLabel, nsfwLabel, el("h3", "", "Download locations"), fields, save, status);
+    this.results.appendChild(form);
+  }
+
+  // ---------------------------------------------------------------- cards
+
+  buildModelCard(model) {
+    const version = versionOf(model, 0);
+    const file = primaryFile(version, 0);
+    const image = modelImage(model);
+    const installed = this.modelInstalled(model);
+    const favorite = this.favoriteForModel(model);
+    const card = el("article", "ng-card");
+    if (this.selected.model && String(this.selected.model.id) === String(model.id)) card.classList.add("selected");
+    card.tabIndex = 0;
+    const art = el("div", "ng-card-art");
+    if (image) {
+      const img = el("img");
+      img.loading = "lazy";
+      img.alt = "";
+      img.src = image;
+      img.addEventListener("error", () => img.remove());
+      art.appendChild(img);
+    } else {
+      art.appendChild(el("div", "ng-card-placeholder", (model.name || "?").slice(0, 1).toUpperCase()));
+    }
+    art.appendChild(el("span", "ng-badge", version.baseModel || model.type || "Model"));
+    if (installed) art.appendChild(el("span", "ng-installed", "Installed"));
+    const star = el("button", "ng-star", favorite ? "★" : "☆");
+    star.type = "button";
+    star.title = favorite ? "Remove favorite" : "Add favorite";
+    star.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.toggleFavorite(this.favoriteItemForModel(model), Boolean(favorite));
+    });
+    art.appendChild(star);
+    const body = el("div", "ng-card-body");
+    body.append(el("div", "ng-card-title", model.name || "Untitled"));
+    const creator = model.creator?.username ? `@${model.creator.username}` : "Civitai";
+    body.appendChild(el("div", "ng-card-creator", creator));
+    const stats = el("div", "ng-card-stats");
+    if (model.stats?.downloadCount) stats.appendChild(el("span", "ng-stat", `⬇ ${num(model.stats.downloadCount)}`));
+    if (model.stats?.thumbsUpCount) stats.appendChild(el("span", "ng-stat", `♥ ${num(model.stats.thumbsUpCount)}`));
+    if (file.sizeKB) stats.appendChild(el("span", "ng-stat", sizeLabel(file.sizeKB)));
+    body.appendChild(stats);
+    card.append(art, body);
+    const select = () => {
+      this.selected.model = model;
+      this.selected.favorite = null;
+      this.selected.local = null;
+      this.versionIndex = 0;
+      this.fileIndex = 0;
+      this.renderResults();
+      this.renderDetail();
+    };
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select();
+      }
+    });
+    return card;
+  }
+
+  buildLocalCard(item) {
+    const card = el("article", "ng-card");
+    if (this.selected.local?.name === item.name) card.classList.add("selected");
+    card.tabIndex = 0;
+    const art = el("div", "ng-card-art");
+    if (item.preview_url) {
+      const img = el("img");
+      img.loading = "lazy";
+      img.alt = "";
+      img.src = item.preview_url;
+      img.addEventListener("error", () => img.replaceWith(el("div", "ng-card-placeholder", (item.label || "?").slice(0, 1).toUpperCase())));
+      art.appendChild(img);
+    } else {
+      art.appendChild(el("div", "ng-card-placeholder", (item.label || "?").slice(0, 1).toUpperCase()));
+    }
+    art.appendChild(el("span", "ng-installed", "Installed"));
+    const favorite = this.favoriteForLocal(item);
+    const star = el("button", "ng-star", favorite ? "★" : "☆");
+    star.type = "button";
+    star.title = favorite ? "Remove favorite" : "Add favorite";
+    star.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.toggleFavorite(this.favoriteItemForLocal(item), Boolean(favorite));
+    });
+    art.appendChild(star);
+    const body = el("div", "ng-card-body");
+    body.append(el("div", "ng-card-title", item.model_name || item.label));
+    body.appendChild(el("div", "ng-card-creator", item.folder || "model root"));
+    const stats = el("div", "ng-card-stats");
+    if (item.base_model) stats.appendChild(el("span", "ng-stat", item.base_model));
+    if (item.size) stats.appendChild(el("span", "ng-stat", sizeLabel(item.size / 1024)));
+    body.appendChild(stats);
+    card.append(art, body);
+    const select = () => {
+      this.selected.local = item;
+      this.selected.model = null;
+      this.selected.favorite = null;
+      this.versionIndex = 0;
+      this.fileIndex = 0;
+      this.renderResults();
+      this.renderDetail();
+    };
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select();
+      }
+    });
+    return card;
+  }
+
+  buildFavoriteCard(item) {
+    const card = el("article", "ng-card");
+    if (this.selected.favorite?.key === item.key) card.classList.add("selected");
+    card.tabIndex = 0;
+    const art = el("div", "ng-card-art");
+    const image = item.model ? modelImage(item.model) : item.preview_url;
+    if (image) {
+      const img = el("img");
+      img.loading = "lazy";
+      img.alt = "";
+      img.src = image;
+      img.addEventListener("error", () => img.remove());
+      art.appendChild(img);
+    } else {
+      art.appendChild(el("div", "ng-card-placeholder", (item.name || "?").slice(0, 1).toUpperCase()));
+    }
+    art.appendChild(el("span", "ng-badge", item.asset_kind === "checkpoint" ? "Checkpoint" : "LoRA"));
+    if (this.favoriteLocalAsset(item)) art.appendChild(el("span", "ng-installed", "Installed"));
+    const body = el("div", "ng-card-body");
+    body.append(el("div", "ng-card-title", item.name || "Untitled"));
+    body.appendChild(el("div", "ng-card-creator", item.creator ? `@${item.creator}` : item.source === "local" ? "Local" : "Civitai"));
+    if (item.base_model) {
+      const stats = el("div", "ng-card-stats");
+      stats.appendChild(el("span", "ng-stat", item.base_model));
+      body.appendChild(stats);
+    }
+    card.append(art, body);
+    const select = () => {
+      this.selected.favorite = item;
+      this.selected.model = null;
+      this.selected.local = null;
+      this.versionIndex = 0;
+      this.fileIndex = 0;
+      this.renderResults();
+      this.renderDetail();
+    };
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select();
+      }
+    });
+    return card;
+  }
+
+  buildPhotoCard(photo) {
+    const card = el("article", "ng-photo-card");
+    if (this.selected.photo?.id === photo.id) card.classList.add("selected");
+    card.tabIndex = 0;
+    const art = el("div", "ng-photo-art");
+    const thumb = photoThumb(photo, 450);
+    if (thumb) {
+      const img = el("img");
+      img.loading = "lazy";
+      img.alt = "";
+      img.src = thumb;
+      if (this.photoBlurred(photo)) img.classList.add("blurred");
+      art.appendChild(img);
+    } else {
+      art.appendChild(el("div", "ng-card-placeholder", "◇"));
+    }
+    if (photo.type === "video") art.appendChild(el("span", "ng-badge", "Video"));
+    art.appendChild(el("span", "ng-level-badge", LEVELS.find((level) => level.bit === Number(photo.browsingLevel))?.label || ""));
+    const select = () => {
+      this.selected.photo = photo;
+      this.renderResults();
+      this.renderDetail();
+    };
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select();
+      }
+    });
+    const body = el("div", "ng-card-body");
+    body.append(el("div", "ng-card-title", `@${photo.username || "Civitai"}`));
+    const stats = el("div", "ng-card-stats");
+    if (photo.likes) stats.appendChild(el("span", "ng-stat", `♥ ${num(photo.likes)}`));
+    if (photo.baseModel) stats.appendChild(el("span", "ng-stat", photo.baseModel));
+    body.appendChild(stats);
+    card.append(art, body);
+    return card;
+  }
+
+  buildDownloadRow(job) {
+    const row = el("div", "ng-download-row");
+    const info = el("div", "ng-download-info");
+    info.append(
+      el("strong", "", job.model_name || job.filename || "Civitai download"),
+      el("span", "", [job.version_name, job.status, job.error].filter(Boolean).join(" · ")),
+      el("small", "", job.target_path || ""),
+    );
+    row.appendChild(info);
+    if (["queued", "downloading"].includes(job.status)) {
+      const progress = el("progress");
+      progress.max = Number(job.total || 0) || 1;
+      progress.value = Number(job.progress || 0);
+      row.appendChild(progress);
+      row.appendChild(button("Cancel", () => this.postDownloadAction({ action: "cancel", id: job.id }), "ng-mini"));
+    } else {
+      row.appendChild(el("span", `ng-download-state is-${job.status}`, job.status));
+    }
+    return row;
+  }
+
+  skeletonGrid() {
+    const grid = el("div", "ng-grid");
+    for (let index = 0; index < 8; index += 1) grid.appendChild(el("div", "ng-skeleton"));
+    return grid;
+  }
+
+  emptyState(message) {
+    const wrap = el("div", "ng-empty");
+    wrap.append(el("div", "ng-empty-icon", "◇"), el("p", "", message));
+    return wrap;
+  }
+
+  moreButton(onClick) {
+    return button(this.discoverLoading || this.photoLoading ? "Loading…" : "Load more", onClick, "ng-more");
+  }
+
+  // ---------------------------------------------------------------- details
+
+  renderModelDetail(model) {
+    const wrap = el("div", "ng-detail-scroll");
+    const versions = Array.isArray(model.modelVersions) ? model.modelVersions : [];
+    const version = versionOf(model, this.versionIndex);
+    const files = Array.isArray(version.files) ? version.files : [];
+    const file = primaryFile(version, this.fileIndex);
+    this.fileIndex = Math.min(this.fileIndex, Math.max(0, files.length - 1));
+
+    const media = el("div", "ng-detail-media");
+    const image = modelImage(model, 700);
+    if (image) {
+      const img = el("img");
+      img.alt = "";
+      img.src = image;
+      media.appendChild(img);
+    } else {
+      media.appendChild(el("div", "ng-card-placeholder", (model.name || "?").slice(0, 1).toUpperCase()));
+    }
+    wrap.appendChild(media);
+
+    const head = el("div", "ng-detail-head");
+    const heading = el("div");
+    heading.append(el("h2", "", model.name || "Untitled"), el("p", "", model.creator?.username ? `@${model.creator.username}` : "Civitai"));
+    const favorite = this.favoriteForModel(model);
+    const star = button(favorite ? "★ Favorited" : "☆ Favorite", () => this.toggleFavorite(this.favoriteItemForModel(model), Boolean(favorite)), "ng-button");
+    head.append(heading, star);
+    wrap.appendChild(head);
+
+    const facts = el("div", "ng-facts");
+    for (const text of [model.type, version.baseModel, sizeLabel(file.sizeKB), file.format].filter(Boolean)) {
+      facts.appendChild(el("span", "ng-fact", text));
+    }
+    wrap.appendChild(facts);
+
+    if (Array.isArray(model.tags) && model.tags.length) {
+      const tags = el("div", "ng-tags");
+      for (const tag of model.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
+      wrap.appendChild(tags);
+    }
+
+    const description = stripHtml(model.description);
+    if (description) wrap.appendChild(el("p", "ng-description", description.slice(0, 900)));
+
+    if (versions.length > 1) {
+      const label = el("label", "ng-field-label", "Version");
+      const select = el("select", "ng-select");
+      versions.forEach((entry, index) => select.appendChild(new Option(`${entry.name || `v${index + 1}`} · ${entry.baseModel || ""}`, String(index))));
+      select.value = String(this.versionIndex);
+      select.addEventListener("change", () => {
+        this.versionIndex = Number(select.value) || 0;
+        this.fileIndex = 0;
+        this.renderDetail();
+      });
+      wrap.append(label, select);
+    }
+
+    if (files.length > 1) {
+      const label = el("label", "ng-field-label", "File");
+      const select = el("select", "ng-select");
+      files.forEach((entry, index) => select.appendChild(new Option(`${entry.name || `file ${index + 1}`} · ${sizeLabel(entry.sizeKB)}`, String(index))));
+      select.value = String(this.fileIndex);
+      select.addEventListener("change", () => {
+        this.fileIndex = Number(select.value) || 0;
+        this.renderDetail();
+      });
+      wrap.append(label, select);
+    }
+
+    const installed = this.modelInstalled(model);
+    const downloadLabel = modelTypeIsLora(model)
+      ? installed ? "Download again and add" : "Download and add to stack"
+      : installed ? "Download again" : "Download";
+    const downloadBox = el("div", "ng-download-box");
+    downloadBox.append(
+      button(`${downloadLabel}${file.sizeKB ? ` · ${sizeLabel(file.sizeKB)}` : ""}`, () => this.queueDownload(model, version, file, modelTypeIsLora(model)), "ng-primary"),
+      button("Open on Civitai", () => window.open(`https://civitai.com/models/${model.id}`, "_blank", "noopener"), "ng-button"),
+    );
+    wrap.appendChild(downloadBox);
+
+    if (Array.isArray(version.trainedWords) && version.trainedWords.length) {
+      const triggers = el("div", "ng-trigger-block");
+      triggers.appendChild(el("h3", "", "Trigger words"));
+      const tagWrap = el("div", "ng-tags");
+      for (const word of version.trainedWords.slice(0, 24)) tagWrap.appendChild(el("span", "ng-tag", word));
+      triggers.appendChild(tagWrap);
+      wrap.appendChild(triggers);
+    }
+
+    if (modelTypeIsLora(model)) wrap.appendChild(this.renderStackPanel());
+    else wrap.appendChild(this.renderStackPanel(true));
+    return wrap;
+  }
+
+  renderLocalDetail(item, kind = this.kind) {
+    const wrap = el("div", "ng-detail-scroll");
+    const media = el("div", "ng-detail-media");
+    if (item.preview_url) {
+      const img = el("img");
+      img.alt = "";
+      img.src = item.preview_url;
+      media.appendChild(img);
+    } else {
+      media.appendChild(el("div", "ng-card-placeholder", (item.label || "?").slice(0, 1).toUpperCase()));
+    }
+    wrap.appendChild(media);
+    const head = el("div", "ng-detail-head");
+    const heading = el("div");
+    heading.append(el("h2", "", item.model_name || item.label), el("p", "", item.name));
+    const favorite = this.favoriteForLocal(item);
+    head.append(heading, button(favorite ? "★ Favorited" : "☆ Favorite", () => this.toggleFavorite(this.favoriteItemForLocal(item, kind), Boolean(favorite)), "ng-button"));
+    wrap.appendChild(head);
+    const facts = el("div", "ng-facts");
+    for (const text of [item.base_model, sizeLabel((item.size || 0) / 1024), item.folder || "model root"].filter(Boolean)) {
+      facts.appendChild(el("span", "ng-fact", text));
+    }
+    wrap.appendChild(facts);
+    if (Array.isArray(item.tags) && item.tags.length) {
+      const tags = el("div", "ng-tags");
+      for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
+      wrap.appendChild(tags);
+    }
+    if (item.activation_text) wrap.appendChild(el("p", "ng-description", item.activation_text));
+    if (item.model_id) {
+      const links = el("div", "ng-download-box");
+      links.append(button("Open on Civitai", () => window.open(`https://civitai.com/models/${item.model_id}`, "_blank", "noopener"), "ng-button"));
+      wrap.appendChild(links);
+    }
+    if (kind === "loras") {
+      const inStack = this.stackForNode().some((entry) => String(entry.name).toLowerCase() === String(item.name).toLowerCase());
+      const box = el("div", "ng-download-box");
+      box.append(button(inStack ? "Remove from stack" : "Add to stack", () => {
+        if (inStack) window.__illGalleryAPI?.removeStackItem?.(this.stackNode(), item.name);
+        else this.addLocalToStack(item);
+        this.renderDetail();
+      }, inStack ? "ng-button" : "ng-primary"));
+      wrap.appendChild(box);
+    }
+    wrap.appendChild(this.renderStackPanel());
+    return wrap;
+  }
+
+  renderFavoriteDetail(item) {
+    if (item.model && item.source === "remote") {
+      const wrap = this.renderModelDetail(item.model);
+      const controls = el("div", "ng-favorite-controls");
+      controls.append(
+        this.favoriteFolderSelect(item),
+        button("Remove favorite", () => this.toggleFavorite(item, true), "ng-button"),
+      );
+      wrap.appendChild(controls);
+      return wrap;
+    }
+    const asset = this.favoriteLocalAsset(item);
+    if (asset) {
+      const kind = String(item.local?.root_kind || this.kind);
+      const wrap = this.renderLocalDetail(asset, kind);
+      wrap.appendChild(button("Remove favorite", () => this.toggleFavorite(item, true), "ng-button"));
+      return wrap;
+    }
+    const wrap = el("div", "ng-detail-scroll");
+    wrap.append(el("h2", "", item.name || "Untitled"), el("p", "ng-note", item.creator || ""));
+    wrap.appendChild(button("Remove favorite", () => this.toggleFavorite(item, true), "ng-button"));
+    return wrap;
+  }
+
+  renderPhotoDetail(photo) {
+    const wrap = el("div", "ng-detail-scroll");
+    const media = el("div", "ng-detail-media");
+    const blurred = this.photoBlurred(photo);
+    if (photo.type === "video" && !blurred) {
+      const video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      video.poster = photoThumb(photo, 700);
+      video.src = photo.url;
+      media.appendChild(video);
+    } else {
+      const img = el("img");
+      img.alt = "";
+      img.src = photoThumb(photo, 700);
+      if (blurred) img.classList.add("blurred");
+      media.appendChild(img);
+      if (blurred) {
+        const reveal = button("Reveal", () => {
+          this.revealed.add(String(photo.id));
+          this.renderDetail();
+        }, "ng-reveal");
+        media.appendChild(reveal);
+      }
+    }
+    wrap.appendChild(media);
+
+    const head = el("div", "ng-detail-head");
+    const heading = el("div");
+    heading.append(el("h2", "", `@${photo.username || "Civitai"}`), el("p", "", [photo.baseModel, photo.model].filter(Boolean).join(" · ")));
+    head.append(heading);
+    wrap.appendChild(head);
+
+    const facts = el("div", "ng-facts");
+    for (const text of [LEVELS.find((level) => level.bit === Number(photo.browsingLevel))?.label, photo.size, photo.sampler, photo.steps ? `${photo.steps} steps` : "", photo.cfg ? `CFG ${photo.cfg}` : ""].filter(Boolean)) {
+      facts.appendChild(el("span", "ng-fact", text));
+    }
+    wrap.appendChild(facts);
+
+    const actions = el("div", "ng-photo-actions");
+    actions.append(
+      button("Use prompt", () => this.usePhotoPrompt(photo), "ng-primary"),
+      button("Add resources", () => this.addPhotoResources(photo), "ng-button"),
+      button("Copy prompt", () => this.copyPhotoPrompt(photo), "ng-button"),
+      button("Mute creator", () => this.muteCreator(photo.username), "ng-button"),
+      ...(photo.pageUrl ? [button("Open on Civitai", () => window.open(photo.pageUrl, "_blank", "noopener"), "ng-button")] : []),
+    );
+    wrap.appendChild(actions);
+
+    if (photo.prompt) {
+      const block = el("div", "ng-prompt-block");
+      block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", photo.prompt));
+      wrap.appendChild(block);
+    }
+    if (photo.negative) {
+      const block = el("div", "ng-prompt-block");
+      block.append(el("h3", "", "Negative prompt"), el("pre", "ng-prompt", photo.negative));
+      wrap.appendChild(block);
+    }
+    if (Array.isArray(photo.resources) && photo.resources.length) {
+      const block = el("div", "ng-prompt-block");
+      block.appendChild(el("h3", "", "Generation resources"));
+      const list = el("div", "ng-resource-list");
+      for (const resource of photo.resources) {
+        const label = resource.name || resource.modelVersionId || resource.modelId || "resource";
+        const matched = this.findLocalResource(resource);
+        const row = el("div", "ng-resource");
+        row.append(
+          el("span", "", label),
+          el("small", "", [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : ""].filter(Boolean).join(" · ")),
+        );
+        list.appendChild(row);
+      }
+      block.appendChild(list);
+      wrap.appendChild(block);
+    }
+    return wrap;
+  }
+
+  renderStackPanel(emptyOnly = false) {
+    const panel = el("div", "ng-stack-panel");
+    const stack = this.stackForNode();
+    const head = el("div", "ng-stack-head", `Live LoRA stack · ${stack.filter((item) => item.on !== false).length} enabled`);
+    panel.appendChild(head);
+    if (!stack.length) {
+      panel.appendChild(el("div", "ng-note", emptyOnly ? "Add LoRAs to this stack from the LoRA tab." : "No LoRAs stacked yet."));
+      return panel;
+    }
+    for (const item of stack) {
+      const row = el("div", "ng-stack-row");
+      const enabled = el("input");
+      enabled.type = "checkbox";
+      enabled.checked = item.on !== false;
+      enabled.title = "Apply this LoRA";
+      enabled.addEventListener("change", () => {
+        window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { on: enabled.checked });
+        this.renderDetail();
+      });
+      row.append(enabled, el("span", "ng-stack-name", fileLabel(item.name).replace(/\.safetensors$/i, "")));
+      for (const key of ["strength_model", "strength_clip"]) {
+        const input = el("input", "ng-strength");
+        input.type = "number";
+        input.step = "0.05";
+        input.value = String(item[key] ?? 1);
+        input.title = key === "strength_model" ? "Model strength" : "Clip strength";
+        input.addEventListener("change", () => {
+          window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { [key]: Number(input.value) });
+        });
+        row.appendChild(input);
+      }
+      row.appendChild(button("×", () => {
+        window.__illGalleryAPI?.removeStackItem?.(this.stackNode(), item.name);
+        this.renderDetail();
+      }, "ng-mini"));
+      panel.appendChild(row);
+    }
+    return panel;
+  }
+
+  favoriteFolderSelect(item) {
+    const wrap = el("label", "ng-field-label");
+    wrap.append(el("span", "", "Folder"));
+    const select = el("select", "ng-select");
+    select.appendChild(new Option("Unfiled", ""));
+    for (const folder of this.favoriteStore.folders || []) select.appendChild(new Option(folder.name, folder.id));
+    select.value = item.folder_id || "";
+    select.addEventListener("change", async () => {
+      try {
+        await postJson("/illustrious/gallery/favorites", { action: "move", key: item.key, folder_id: select.value });
+        await this.loadFavorites(true);
+      } catch (error) {
+        this.setStatus(String(error?.message || error), true);
+      }
+    });
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  // ---------------------------------------------------------------- filters
+
+  filteredLocalItems() {
+    const query = this.query.trim().toLowerCase();
+    const folder = this.localFolder === "/" ? "" : this.localFolder;
+    return this.currentLocalItems().filter((item) => {
+      const name = `${item.model_name || ""} ${item.label || ""} ${item.name || ""}`.toLowerCase();
+      if (query && !name.includes(query)) return false;
+      if (folder && item.folder !== folder && !String(item.folder || "").startsWith(`${folder}/`)) return false;
+      if (this.localFolder === "/" && item.folder) return false;
+      if (this.localBase && String(item.base_model || "").toLowerCase() !== this.localBase.toLowerCase()) return false;
+      if (this.localTag && !(item.tags || []).some((tag) => String(tag).toLowerCase() === this.localTag.toLowerCase())) return false;
+      return true;
+    });
+  }
+
+  filteredFavorites() {
+    const query = this.query.trim().toLowerCase();
+    return (this.favoriteStore.items || []).filter((item) => {
+      if (this.favoriteFolder === "__unfiled" && item.folder_id) return false;
+      if (this.favoriteFolder && this.favoriteFolder !== "__unfiled" && item.folder_id !== this.favoriteFolder) return false;
+      if (!query) return true;
+      return `${item.name || ""} ${item.creator || ""} ${item.base_model || ""}`.toLowerCase().includes(query);
+    });
+  }
+
+  visiblePhotos() {
+    const mask = levelMask(this.levels);
+    const query = this.query.trim().toLowerCase();
+    return this.photoItems.filter((photo) => {
+      const level = Number(photo.browsingLevel) || 0;
+      if (level & 32) return false;
+      if (level && (!mask || !(level & mask))) return false;
+      if (this.photoBase && String(photo.baseModel || "").toLowerCase() !== this.photoBase.toLowerCase()) return false;
+      if (this.hideVideos && String(photo.type || "").toLowerCase() === "video") return false;
+      if (this.mutedCreators.some((name) => name.toLowerCase() === String(photo.username || "").toLowerCase())) return false;
+      if (query && !`${photo.username || ""} ${photo.prompt || ""} ${photo.baseModel || ""}`.toLowerCase().includes(query)) return false;
+      return true;
+    });
+  }
+
+  resetFilters() {
+    this.query = "";
+    this.baseModel = "";
+    this.category = "";
+    this.tag = "";
+    this.localBase = "";
+    this.localTag = "";
+    this.localFolder = "";
+    this.photoBase = "";
+    this.hideInstalled = false;
+    this.hideEarlyAccess = false;
+    this.hideVideos = false;
+    this.favoriteFolder = "";
+    this.levels = this.settings?.allow_nsfw ? LEVELS.map((level) => level.bit) : [1, 2];
+    this.persist();
+    this.render();
+    this.loadView(true);
+  }
+
+  currentLocalItems() {
+    return this.localItems[this.kind] || [];
+  }
+
+  photoBlurred(photo) {
+    return Number(photo.browsingLevel) >= 4 && !this.revealed.has(String(photo.id));
+  }
+
+  favoriteFolderName() {
+    if (!this.favoriteFolder || this.favoriteFolder === "__unfiled") return this.favoriteFolder ? "Unfiled" : "";
+    return (this.favoriteStore.folders || []).find((folder) => folder.id === this.favoriteFolder)?.name || "";
+  }
+
+  // ---------------------------------------------------------------- favorites
+
+  favoriteForModel(model) {
+    const id = String(model?.id ?? "");
+    if (!id) return null;
+    return (this.favoriteStore.items || []).find((item) => item.source === "remote" && String(item.model_id || item.model?.id) === id) || null;
+  }
+
+  favoriteForLocal(item) {
+    if (!item) return null;
+    return (this.favoriteStore.items || []).find((favorite) => {
+      if (favorite.source !== "local") return false;
+      const local = favorite.local || {};
+      return (item.model_id && String(local.model_id || favorite.model_id) === String(item.model_id))
+        || String(local.relative_path || local.filename || "").toLowerCase() === String(item.name || "").toLowerCase();
+    }) || null;
+  }
+
+  favoriteLocalAsset(item) {
+    const local = item?.local || {};
+    const path = String(local.relative_path || local.filename || "").toLowerCase();
+    if (!path) return null;
+    const cached = [...(this.localItems.loras || []), ...(this.localItems.checkpoints || []), ...(this.localItems.unet || [])];
+    return cached.find((entry) => String(entry.name || "").toLowerCase() === path) || null;
+  }
+
+  favoriteItemForModel(model) {
+    const version = versionOf(model, 0);
+    const file = primaryFile(version, 0);
+    return {
+      asset_kind: modelTypeIsLora(model) ? "lora" : "checkpoint",
+      source: "remote",
+      model_id: String(model.id || ""),
+      version_id: String(version.id || ""),
+      name: model.name || "Untitled",
+      creator: model.creator?.username || "",
+      base_model: version.baseModel || "",
+      type: model.type || "",
+      preview_url: modelImage(model, 450),
+      civitai_url: model.id ? `https://civitai.com/models/${model.id}` : "",
+      model,
+    };
+  }
+
+  favoriteItemForLocal(item, kind = this.kind) {
+    return {
+      asset_kind: kind === "loras" ? "lora" : "checkpoint",
+      source: "local",
+      model_id: String(item.model_id || ""),
+      version_id: String(item.version_id || ""),
+      name: item.model_name || item.label,
+      creator: item.creator || "",
+      base_model: item.base_model || "",
+      type: this.kind,
+      preview_url: item.preview_url || "",
+      local: {
+        model_id: String(item.model_id || ""),
+        version_id: String(item.version_id || ""),
+        root_kind: kind,
+        relative_path: item.name,
+        filename: fileLabel(item.name),
+      },
+    };
+  }
+
+  async toggleFavorite(item, currentlyFavorite) {
+    if (!item) return;
+    try {
+      if (currentlyFavorite) {
+        const key = (this.favoriteStore.items || []).find((entry) => entry.key === item.key
+          || (entry.source === "remote" && item.model_id && String(entry.model_id) === String(item.model_id) && entry.asset_kind === item.asset_kind)
+          || (entry.source === "local" && entry.local?.relative_path && item.local?.relative_path && entry.local.relative_path === item.local.relative_path))?.key;
+        if (!key) return;
+        const data = await postJson("/illustrious/gallery/favorites", { action: "remove", key });
+        this.favoriteStore = { folders: data.folders || [], items: data.items || [] };
+      } else {
+        const data = await postJson("/illustrious/gallery/favorites", { action: "add", item });
+        this.favoriteStore = { folders: data.folders || [], items: data.items || [] };
+      }
+      this.renderResults();
+      this.renderDetail();
+      this.setStatus(currentlyFavorite ? "Removed from favorites" : "Added to favorites");
+    } catch (error) {
+      this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  async createFavoriteFolder() {
+    const name = window.prompt("Folder name");
+    if (!name) return;
+    try {
+      const data = await postJson("/illustrious/gallery/favorites", { action: "folder_create", name });
+      this.favoriteStore = { folders: data.folders || [], items: data.items || [] };
+      this.render();
+    } catch (error) {
+      this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  async renameFavoriteFolder() {
+    const folder = (this.favoriteStore.folders || []).find((entry) => entry.id === this.favoriteFolder);
+    if (!folder) return;
+    const name = window.prompt("Folder name", folder.name);
+    if (!name) return;
+    try {
+      const data = await postJson("/illustrious/gallery/favorites", { action: "folder_rename", id: folder.id, name });
+      this.favoriteStore = { folders: data.folders || [], items: data.items || [] };
+      this.render();
+    } catch (error) {
+      this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  async deleteFavoriteFolder() {
+    if (!this.favoriteFolder || ["", "__unfiled"].includes(this.favoriteFolder)) return;
+    if (!window.confirm("Delete this folder? Its favorites stay, unfiled.")) return;
+    try {
+      const data = await postJson("/illustrious/gallery/favorites", { action: "folder_delete", id: this.favoriteFolder });
+      this.favoriteStore = { folders: data.folders || [], items: data.items || [] };
+      this.favoriteFolder = "";
+      this.persist();
+      this.render();
+    } catch (error) {
+      this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  stackNode() {
+    if (["IllustriousLoraGallery", "IllustriousCombinedStacker"].includes(this.node?.type)) return this.node;
+    const found = (app.graph?._nodes || []).find((node) => node?.type === "IllustriousLoraGallery" || node?.type === "IllustriousCombinedStacker");
+    return found || this.node;
+  }
+
+  stackForNode() {
+    return window.__illGalleryAPI?.getStack?.(this.stackNode()) || [];
+  }
+
+  addLocalToStack(item) {
+    const target = this.stackNode();
+    const added = window.__illGalleryAPI?.addStackItem?.(target, {
+      name: item.name,
+      strength_model: 1,
+      strength_clip: 1,
+      trigger: item.activation_text || "",
+      trigger_loaded: true,
+    });
+    this.setStatus(added ? "Added to stack" : "That model is already in the stack", !added);
+    this.renderDetail();
+  }
+
+  async queueDownload(model, version, file, addToStack) {
+    const kind = modelTypeIsLora(model) ? "loras" : this.kind === "unet" ? "unet" : "checkpoints";
+    this.setStatus(`Queueing ${model.name || "model"}…`);
+    try {
+      const data = await postJson("/illustrious/gallery/downloads", {
+        kind,
+        model,
+        version,
+        file,
+        subfolder: "",
+      });
+      if (addToStack && data.relative_path) {
+        const target = this.stackNode();
+        const added = window.__illGalleryAPI?.addStackItem?.(target, {
+          name: data.relative_path,
+          strength_model: 1,
+          strength_clip: 1,
+          trigger: Array.isArray(version.trainedWords) ? version.trainedWords.join(", ") : "",
+          trigger_loaded: true,
+        });
+        this.setStatus(added ? "Download queued and added to stack" : "Download queued", false);
+      } else {
+        this.setStatus("Download queued");
+      }
+      await this.loadDownloads();
+      this.renderDetail();
+    } catch (error) {
+      this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  async postDownloadAction(body) {
+    try {
+      await postJson("/illustrious/gallery/downloads", body);
+      await this.loadDownloads();
+    } catch (error) {
+      this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  findLocalResource(resource) {
+    const name = normalizeName(resource.name || "");
+    const versionId = String(resource.modelVersionId || "");
+    return (this.localItems.loras || []).find((item) => {
+      if (versionId && String(item.version_id || "") === versionId) return true;
+      if (!name) return false;
+      return normalizeName(item.label) === name
+        || normalizeName(item.model_name) === name
+        || normalizeName(item.name) === name
+        || normalizeName(item.name).includes(name)
+        || name.includes(normalizeName(item.label));
+    }) || null;
+  }
+
+  addPhotoResources(photo) {
+    const resources = (photo.resources || []).filter((resource) => !resource.type || /lora|locon|dora|lycoris/i.test(String(resource.type)));
+    if (!resources.length) {
+      this.setStatus("This photo has no LoRA resources", true);
+      return;
+    }
+    let added = 0;
+    const missing = [];
+    for (const resource of resources) {
+      const local = this.findLocalResource(resource);
+      if (!local) {
+        if (resource.name) missing.push(resource.name);
+        continue;
+      }
+      const weight = Number(resource.weight ?? 1);
+      const ok = window.__illGalleryAPI?.addStackItem?.(this.stackNode(), {
+        name: local.name,
+        strength_model: weight,
+        strength_clip: weight,
+        trigger: local.activation_text || "",
+        trigger_loaded: true,
+      });
+      if (ok) added += 1;
+    }
+    this.renderDetail();
+    if (added) this.setStatus(`Added ${added} resource${added === 1 ? "" : "s"} to the stack`);
+    if (missing.length) {
+      this.setStatus(`${missing.length} resource${missing.length === 1 ? "" : "s"} not installed. Searching for ${missing[0]}…`, true);
+      this.query = missing[0];
+      this.setView("discover");
+    } else if (!added) {
+      this.setStatus("No matching local resources", true);
+    }
+  }
+
+  usePhotoPrompt(photo) {
+    if (!photo.prompt) {
+      this.setStatus("This photo has no prompt", true);
+      return;
+    }
+    const target = this.promptTargetNode();
+    if (!target) {
+      this.setStatus("Add an Illustrious Prompt Stacker or Combined Stack Builder to the canvas first", true);
+      return;
+    }
+    const pushed = window.__illPromptStackAPI?.pushStackEntry?.(target, {
+      id: `civitai-photo-${photo.id}`,
+      name: `Civitai photo ${photo.id}`,
+      text: photo.prompt,
+    });
+    this.setStatus(pushed ? "Prompt added to the prompt stack" : "Could not add that prompt", !pushed);
+  }
+
+  copyPhotoPrompt(photo) {
+    if (!photo.prompt) return;
+    navigator.clipboard?.writeText(photo.prompt).then(
+      () => this.setStatus("Prompt copied"),
+      () => this.setStatus("Clipboard write failed", true),
+    );
+  }
+
+  promptTargetNode() {
+    if (this.node?.type === "IllustriousCombinedStacker") return this.node;
+    const nodes = app.graph?._nodes || [];
+    const combined = nodes.find((node) => node?.type === "IllustriousCombinedStacker");
+    if (combined) return combined;
+    const stacker = nodes.find((node) => node?.type === "IllustriousPromptStacker");
+    if (stacker) return stacker;
+    if (this.node?.type === "IllustriousPromptStacker") return this.node;
+    return null;
+  }
+
+  muteCreator(username) {
+    const name = String(username || "").trim();
+    if (!name) return;
+    if (!this.mutedCreators.some((item) => item.toLowerCase() === name.toLowerCase())) {
+      this.mutedCreators.push(name);
+      this.persist();
+    }
+    this.setStatus(`Muted ${name}`);
+    this.render();
+  }
+
+  // ---------------------------------------------------------------- installed
+
+  modelInstalled(model) {
+    const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
+    for (const kind of ["loras", "checkpoints", "unet"]) {
+      const items = this.localItems[kind] || [];
+      if (!items.length) continue;
+      for (const version of versions) {
+        if (items.some((item) => String(item.version_id || "") === String(version.id))) return true;
+      }
+      for (const version of versions) {
+        for (const file of version.files || []) {
+          const name = baseName(file.name);
+          if (name && items.some((item) => baseName(item.name) === name)) return true;
+        }
+      }
+    }
+    return false;
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+async function getJson(url) {
+  const response = await api.fetchApi(url);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.error || data?.success === false) {
+    throw new Error(data?.error || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+async function postJson(url, body) {
+  const response = await api.fetchApi(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.success === false || data?.error) {
+    throw new Error(data?.error || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+function ensureStyle() {
+  if (document.getElementById("node-gallery-app-style")) return;
+  const style = document.createElement("style");
+  style.id = "node-gallery-app-style";
+  style.textContent = `
+    .ng-overlay { position:fixed; inset:0; z-index:9800; padding:18px; background:#05070ac2; color:#e8edf5; font-family:Inter,"Segoe UI",Arial,sans-serif; }
+    .ng-overlay * { box-sizing:border-box; }
+    .ng-app { height:100%; min-height:560px; display:grid; grid-template-rows:58px minmax(0,1fr); overflow:hidden; border:1px solid #3a424e; border-radius:12px; background:#111419; box-shadow:0 24px 80px #000c; }
+    .ng-topbar { display:flex; align-items:center; gap:16px; padding:0 18px; border-bottom:1px solid #303844; background:#171b22; }
+    .ng-brand { display:flex; align-items:center; gap:9px; min-width:180px; font-size:15px; font-weight:750; }
+    .ng-brand svg { width:26px; height:26px; color:#66a8ff; }
+    .ng-tabs { display:flex; align-items:stretch; height:100%; gap:3px; }
+    .ng-tab { display:flex; align-items:center; gap:7px; padding:0 12px; border:0; border-bottom:2px solid transparent; background:transparent; color:#aeb8c6; font-size:12px; cursor:pointer; }
+    .ng-tab svg { width:16px; height:16px; }
+    .ng-tab:hover { color:#fff; background:#ffffff09; }
+    .ng-tab.active { color:#fff; border-bottom-color:#66a8ff; }
+    .ng-spacer { flex:1; }
+    .ng-icon-button { width:34px; height:34px; border:1px solid #303844; border-radius:8px; background:#202630; color:#d5deeb; font-size:17px; cursor:pointer; }
+    .ng-icon-button.active { border-color:#66a8ff; color:#fff; }
+    .ng-content { min-height:0; display:grid; grid-template-columns:225px minmax(0,1fr) 365px; }
+    .ng-sidebar { min-height:0; overflow:auto; padding:15px 12px; border-right:1px solid #303844; background:#151920; }
+    .ng-browse { min-width:0; min-height:0; display:grid; grid-template-rows:auto auto minmax(0,1fr); }
+    .ng-toolbar { display:flex; align-items:center; gap:9px; padding:14px 16px 11px; }
+    .ng-kind-tabs { display:flex; gap:3px; padding:3px; border:1px solid #303844; border-radius:8px; background:#171c23; }
+    .ng-kind { padding:7px 9px; border:0; border-radius:6px; background:transparent; color:#b5bfcc; font-size:11px; cursor:pointer; }
+    .ng-kind.active { color:#fff; background:#2b3542; box-shadow:inset 0 0 0 1px #465466; }
+    .ng-search { flex:1; min-width:120px; height:38px; padding:0 11px; border:1px solid #394351; border-radius:8px; background:#202630; color:#e8edf5; outline:0; }
+    .ng-search:focus, .ng-select:focus, .ng-input:focus { border-color:#66a8ff; }
+    .ng-select, .ng-input { width:100%; height:36px; padding:0 9px; border:1px solid #384250; border-radius:7px; background:#202630; color:#e8edf5; outline:0; }
+    .ng-small-select { width:145px; }
+    .ng-status { margin-left:auto; color:#9aa5b4; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:250px; }
+    .ng-chips { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:0 16px 10px; border-bottom:1px solid #303844; }
+    .ng-chip { display:flex; align-items:center; gap:6px; padding:5px 8px; border:1px solid #354354; border-radius:6px; background:#1b2b3d; color:#c7e0ff; font-size:11px; }
+    .ng-chip-x { border:0; background:none; color:#9fc4f0; cursor:pointer; padding:0; font-size:14px; line-height:1; }
+    .ng-results { min-height:0; overflow:auto; padding:14px 16px 24px; }
+    .ng-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); align-content:start; gap:12px; }
+    .ng-card { min-width:0; position:relative; overflow:hidden; border:1px solid #394351; border-radius:9px; background:#1b2028; cursor:pointer; transition:transform .12s,border-color .12s; }
+    .ng-card:hover { transform:translateY(-2px); border-color:#638cba; }
+    .ng-card.selected { outline:2px solid #66a8ff; }
+    .ng-card-art { position:relative; height:185px; overflow:hidden; background:linear-gradient(145deg,#2c4457,#71576a 55%,#28203d); }
+    .ng-card-art img { width:100%; height:100%; object-fit:cover; display:block; }
+    .ng-card-placeholder { width:100%; height:100%; display:grid; place-items:center; color:#cbd7e6; font-size:38px; font-weight:750; background:linear-gradient(145deg,#25394b,#4b3a4d); }
+    .ng-badge { position:absolute; top:8px; left:8px; padding:4px 7px; border-radius:5px; background:#151a20e8; color:#d7e7fa; font-size:9px; font-weight:700; max-width:70%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ng-installed { position:absolute; top:8px; right:8px; padding:4px 7px; border-radius:5px; background:#129666; color:#fff; font-size:9px; font-weight:700; }
+    .ng-card-art .ng-star + .ng-installed { display:none; }
+    .ng-star { position:absolute; top:7px; right:7px; width:29px; height:29px; border:1px solid #657181; border-radius:7px; background:#131820d9; color:#ffd76a; font-size:16px; cursor:pointer; }
+    .ng-card-art .ng-installed ~ .ng-star { right:auto; left:8px; top:auto; bottom:8px; }
+    .ng-card-body { padding:9px 10px 10px; }
+    .ng-card-title { min-height:32px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:12px; line-height:1.35; font-weight:650; color:#f1f3f6; }
+    .ng-card-creator { margin-top:4px; color:#9eabb9; font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ng-card-stats { display:flex; gap:5px; flex-wrap:wrap; margin-top:8px; }
+    .ng-stat { padding:3px 5px; border:1px solid #394351; border-radius:5px; background:#202630; color:#c6d0dc; font-size:9px; }
+    .ng-photo-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); align-content:start; gap:10px; }
+    .ng-photo-card { position:relative; overflow:hidden; border:1px solid #394351; border-radius:8px; background:#1b2028; cursor:pointer; }
+    .ng-photo-card.selected { outline:2px solid #66a8ff; }
+    .ng-photo-art { position:relative; height:205px; background:#10151b; }
+    .ng-photo-art img { width:100%; height:100%; object-fit:cover; display:block; }
+    .ng-photo-art img.blurred { filter:blur(18px); transform:scale(1.08); }
+    .ng-level-badge { position:absolute; bottom:7px; right:7px; padding:3px 6px; border-radius:4px; background:#111820cc; color:#dbe7f6; font-size:9px; }
+    .ng-filter-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 14px; font-size:12px; font-weight:750; }
+    .ng-filter-group { padding:0 0 14px; margin:0 0 13px; border-bottom:1px solid #29313b; }
+    .ng-filter-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+    .ng-filter-head h3 { margin:0; color:#c8d0db; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; }
+    .ng-filter-options { display:flex; flex-direction:column; gap:6px; }
+    .ng-check { display:flex; align-items:center; gap:8px; color:#c4cbd5; font-size:11px; cursor:pointer; }
+    .ng-check input { accent-color:#2f75d6; }
+    .ng-folder-tree { display:flex; flex-direction:column; gap:2px; }
+    .ng-folder { text-align:left; padding:6px 8px; border:0; border-radius:5px; background:transparent; color:#b8c3d1; font-size:11px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ng-folder:hover { background:#202630; }
+    .ng-folder.active { background:#24364a; color:#d9eaff; }
+    .ng-folder-actions { display:flex; gap:5px; margin-top:8px; }
+    .ng-muted-list { display:flex; flex-direction:column; gap:5px; }
+    .ng-muted-row { display:flex; align-items:center; justify-content:space-between; gap:6px; color:#b9c3d0; font-size:11px; }
+    .ng-note { color:#9aa2ad; font-size:11px; line-height:1.45; }
+    .ng-button, .ng-mini, .ng-link, .ng-more, .ng-primary { border:1px solid #394351; border-radius:6px; background:#232a34; color:#d8e0ea; cursor:pointer; }
+    .ng-button { padding:7px 10px; font-size:11px; }
+    .ng-mini { padding:4px 7px; font-size:10px; }
+    .ng-link { border:0; background:none; color:#66a8ff; padding:0; font-size:10px; }
+    .ng-primary { padding:11px 12px; border:0; background:#2f75d6; color:#fff; font-size:12px; font-weight:700; }
+    .ng-primary:hover { background:#4388e7; }
+    .ng-more { display:block; margin:14px auto 0; padding:9px 16px; font-size:11px; }
+    .ng-detail { min-width:0; min-height:0; overflow:hidden; border-left:1px solid #303844; background:#171b22; }
+    .ng-detail-scroll { height:100%; overflow:auto; padding-bottom:18px; }
+    .ng-detail-media { position:relative; height:320px; margin:14px; overflow:hidden; border:1px solid #333d49; border-radius:9px; background:radial-gradient(circle at 50% 35%,#3c5266,#1c2633 62%,#11151b); }
+    .ng-detail-media img, .ng-detail-media video { width:100%; height:100%; object-fit:contain; display:block; background:#0c1015; }
+    .ng-detail-media img.blurred { filter:blur(26px); transform:scale(1.06); }
+    .ng-reveal { position:absolute; inset:0; margin:auto; width:110px; height:38px; border:1px solid #637181; border-radius:7px; background:#111820e8; color:#fff; cursor:pointer; }
+    .ng-detail-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:0 15px 10px; }
+    .ng-detail-head h2 { margin:0; font-size:17px; line-height:1.3; overflow-wrap:anywhere; }
+    .ng-detail-head p { margin:4px 0 0; color:#9daab9; font-size:11px; overflow-wrap:anywhere; }
+    .ng-facts { display:flex; gap:6px; flex-wrap:wrap; padding:0 15px 12px; }
+    .ng-fact { padding:5px 7px; border:1px solid #394351; border-radius:5px; background:#202630; color:#d7e1ed; font-size:9px; }
+    .ng-tags { display:flex; gap:5px; flex-wrap:wrap; padding:0 15px 12px; }
+    .ng-tag { padding:4px 7px; border:1px solid #354354; border-radius:99px; background:#202630; color:#c2d3e6; font-size:9px; }
+    .ng-description { margin:0 15px 14px; color:#adb8c6; font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+    .ng-field-label { display:flex; flex-direction:column; gap:5px; padding:0 15px 10px; color:#aab5c3; font-size:10px; }
+    .ng-field-label .ng-select { width:100%; }
+    .ng-download-box { display:flex; gap:8px; padding:0 15px 14px; }
+    .ng-download-box > * { flex:1; }
+    .ng-trigger-block, .ng-prompt-block { padding:0 15px 12px; }
+    .ng-trigger-block h3, .ng-prompt-block h3 { margin:0 0 7px; color:#cbd6e3; font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+    .ng-prompt { margin:0; padding:10px; max-height:220px; overflow:auto; border:1px solid #333d49; border-radius:7px; background:#121820; color:#c7d2df; font-size:10px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .ng-photo-actions { display:flex; gap:6px; flex-wrap:wrap; padding:0 15px 14px; }
+    .ng-photo-actions > * { flex:1 1 45%; }
+    .ng-resource-list { display:flex; flex-direction:column; gap:6px; }
+    .ng-resource { display:flex; flex-direction:column; gap:2px; padding:7px 9px; border:1px solid #333d49; border-radius:6px; background:#1b2028; }
+    .ng-resource span { font-size:10px; color:#d5deeb; overflow-wrap:anywhere; }
+    .ng-resource small { color:#95a1af; font-size:9px; }
+    .ng-stack-panel { margin:0 15px 14px; border:1px solid #343d49; border-radius:8px; overflow:hidden; }
+    .ng-stack-head { padding:9px 11px; border-bottom:1px solid #343d49; background:#202630; font-size:11px; font-weight:700; }
+    .ng-stack-row { display:flex; align-items:center; gap:7px; padding:8px 10px; border-bottom:1px solid #2e3540; }
+    .ng-stack-row:last-child { border-bottom:0; }
+    .ng-stack-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+    .ng-strength { width:52px; padding:3px; border:1px solid #3c4653; border-radius:5px; background:#161b22; color:#e8edf5; font-size:9px; }
+    .ng-empty-detail, .ng-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:220px; color:#9aa5b4; font-size:12px; text-align:center; }
+    .ng-empty { grid-column:1/-1; padding:40px 12px; }
+    .ng-empty-icon { font-size:26px; color:#5f7286; }
+    .ng-skeleton { height:250px; border:1px solid #2c3540; border-radius:9px; background:linear-gradient(90deg,#1a2028,#232c37,#1a2028); background-size:200% 100%; animation:ng-pulse 1.2s infinite; }
+    @keyframes ng-pulse { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+    .ng-download-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+    .ng-download-list { display:flex; flex-direction:column; gap:8px; }
+    .ng-download-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(90px,180px) auto; align-items:center; gap:10px; padding:10px; border:1px solid #343b45; border-radius:8px; background:#1b1f26; }
+    .ng-download-info { display:flex; flex-direction:column; gap:3px; min-width:0; }
+    .ng-download-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ng-download-info span, .ng-download-info small { color:#9aa2ad; font-size:10px; overflow-wrap:anywhere; }
+    .ng-download-row progress { width:100%; accent-color:#2f75d6; }
+    .ng-download-state { padding:4px 7px; border-radius:5px; background:#27313d; color:#d5deeb; font-size:10px; text-transform:capitalize; }
+    .ng-download-state.is-failed { color:#ff9e9e; }
+    .ng-download-state.is-completed { color:#75e0b0; }
+    .ng-settings { width:min(640px,100%); padding:4px; }
+    .ng-settings h2 { margin:0 0 6px; font-size:18px; }
+    .ng-settings h3 { margin:18px 0 8px; color:#d8e0ea; font-size:13px; }
+    .ng-settings-fields { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+    .ng-settings-fields .ng-field-label { padding:0; }
+    .ng-settings-fields .ng-input { width:100%; }
+    .ng-settings .ng-check { margin:7px 0; }
+    .ng-favorite-controls { display:flex; flex-direction:column; gap:8px; padding:0 15px 14px; }
+    .ng-toast { position:fixed; left:50%; bottom:34px; transform:translateX(-50%) translateY(14px); max-width:min(560px,90vw); padding:10px 14px; border:1px solid #6a3b3b; border-radius:8px; background:#2a1717e8; color:#ffb4b4; font-size:12px; opacity:0; pointer-events:none; transition:opacity .15s,transform .15s; }
+    .ng-toast.visible { opacity:1; transform:translateX(-50%) translateY(0); }
+    @media(max-width:1100px) { .ng-content { grid-template-columns:190px minmax(0,1fr); } .ng-detail { display:none; } }
+    @media(max-width:760px) { .ng-overlay { padding:0; } .ng-app { border-radius:0; } .ng-content { grid-template-columns:1fr; } .ng-sidebar { display:none; } .ng-brand { min-width:0; } .ng-tab span { display:none; } }
+  `;
+  document.head.appendChild(style);
+}
+
+ensureStyle();
+
+window.__nodeGalleryApp = {
+  open(node) {
+    if (!node) return;
+    let instance = apps.get(node);
+    if (!instance) {
+      instance = new GalleryApp(node);
+      apps.set(node, instance);
+    }
+    if (instance.root.isConnected) {
+      instance.root.remove();
+      document.removeEventListener("keydown", instance.onKey, true);
+    }
+    instance.open();
+  },
+  close(node) {
+    apps.get(node)?.close();
+  },
+};
