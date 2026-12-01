@@ -1980,7 +1980,6 @@ class GalleryApp {
   assetMedia(asset, controls) {
     const kind = asset.kind;
     if (kind === "3d") {
-      // GLB/3D viewer: use <model-viewer> if registered, else a placeholder + download.
       if (window.customElements?.get?.("model-viewer")) {
         const mv = document.createElement("model-viewer");
         mv.setAttribute("src", asset.url);
@@ -2000,7 +1999,8 @@ class GalleryApp {
       video.loop = true;
       video.playsInline = true;
       video.preload = "metadata";
-      if (controls) video.controls = true; else video.addEventListener("mouseenter", () => video.play().catch(() => {})) , video.addEventListener("mouseleave", () => { video.pause(); video.currentTime = 0; });
+      if (controls) video.controls = true;
+      else { video.addEventListener("mouseenter", () => video.play().catch(() => {})); video.addEventListener("mouseleave", () => { video.pause(); video.currentTime = 0; }); }
       return video;
     }
     const img = el("img");
@@ -2012,13 +2012,9 @@ class GalleryApp {
   renderAssetDetail(asset) {
     const wrap = el("div", "ng-detail-scroll");
     const fav = this.favoriteForAsset(asset);
-    // Larger viewer mode toggle
     const media = el("div", `ng-detail-media ng-asset-media${this.assetViewer ? " ng-asset-viewer-lg" : ""}`);
     media.appendChild(this.assetMedia(asset, true));
-    if (asset.kind === "3d") {
-      const note = el("div", "ng-note", window.customElements?.get?.("model-viewer") ? "Drag to rotate · scroll to zoom" : "3D preview not embedded; download to view in a 3D app.");
-      media.appendChild(note);
-    }
+    if (asset.kind === "3d") media.appendChild(el("div", "ng-note", window.customElements?.get?.("model-viewer") ? "Drag to rotate · scroll to zoom" : "3D preview not embedded; download to view in a 3D app."));
     wrap.appendChild(media);
     const head = el("div", "ng-detail-head");
     const heading = el("div");
@@ -2040,7 +2036,6 @@ class GalleryApp {
 
     if (asset.prompt) { const block = el("div", "ng-prompt-block"); block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", asset.prompt)); wrap.appendChild(block); }
 
-    // Move + delete
     const manage = el("div", "ng-download-box");
     manage.append(
       button("Move to folder…", () => this.moveAsset(asset), "ng-button"),
@@ -2052,7 +2047,6 @@ class GalleryApp {
     );
     wrap.appendChild(manage);
 
-    // reuse resources for a new generation
     const reuse = el("div", "ng-download-box");
     reuse.appendChild(button("Reuse for new generation", () => this.reuseAsset(asset), "ng-button"));
     wrap.appendChild(reuse);
@@ -2060,7 +2054,6 @@ class GalleryApp {
   }
 
   moveAsset(asset) {
-    // Inline folder picker (no window.prompt; Electron-safe).
     const wrap = el("div", "ng-move-panel");
     const sub = el("input", "ng-input ng-mini-input");
     sub.type = "text"; sub.placeholder = "destination folder (relative to output), blank = root"; sub.value = asset.folder || "";
@@ -2072,19 +2065,14 @@ class GalleryApp {
       } catch (error) { this.setStatus(String(error?.message || error), true); }
     }, "ng-primary");
     wrap.append(el("label", "ng-field-label", "Move to folder"), tree, sub, go);
-    // replace the action button with an inline panel inside detail
-    const detail = this.detail;
-    const existing = detail?.querySelector(".ng-move-panel");
-    if (existing) { existing.replaceWith(wrap); } else { detail?.appendChild(wrap); }
+    const existing = this.detail?.querySelector(".ng-move-panel");
+    if (existing) existing.replaceWith(wrap); else this.detail?.appendChild(wrap);
     wrap.hidden = false;
   }
 
   useAssetPrompt(asset) {
     const api = window.__illPromptStackAPI;
-    const stacker = window.__illGalleryAPI;
-    // push prompt into a Prompt Stacker / combined node if present
     if (typeof api?.pushStackEntry === "function") {
-      const node = stacker ? null : null;
       const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousPromptStacker" || n?.type === "IllustriousCombinedStacker");
       if (target) { api.pushStackEntry(target, { id: `asset-${asset.relative_path}`, name: asset.name, text: asset.prompt, on: true }); this.setStatus("Prompt added to stack"); return; }
     }
@@ -2093,7 +2081,6 @@ class GalleryApp {
   }
 
   reuseAsset(asset) {
-    // reuse asset resources for a new generation: add prompt (if any) + open a fresh canvas node hint
     if (asset.prompt) this.useAssetPrompt(asset);
     this.setStatus(`Reusing ${asset.name}: prompt${asset.prompt ? " added" : " copied"}; reference the asset in your workflow.`);
   }
@@ -2101,12 +2088,7 @@ class GalleryApp {
   favoriteItemForAsset(asset) {
     return {
       key: `asset:local:${asset.relative_path}`,
-      asset_kind: "asset",
-      source: "local",
-      name: asset.name,
-      creator: "",
-      base_model: "",
-      type: asset.kind,
+      asset_kind: "asset", source: "local", name: asset.name, creator: "", base_model: "", type: asset.kind,
       preview_url: asset.kind === "image" ? asset.url : "",
       local: { relative_path: asset.relative_path, root_kind: "asset", filename: asset.name },
       asset,
@@ -2117,7 +2099,6 @@ class GalleryApp {
     return (this.favoriteStore.items || []).find((f) => f.asset_kind === "asset" && f.local?.relative_path === asset.relative_path);
   }
 
-  // Collapsible folder tree for output assets (default collapsed).
   buildAssetFolderTree() {
     const host = el("div", "ng-folder-tree");
     const folders = this.assetFolders || [];
