@@ -183,6 +183,8 @@ class GalleryApp {
     this.hideInstalled = Boolean(this.prefs.hideInstalled);
     this.hideEarlyAccess = Boolean(this.prefs.hideEarlyAccess);
     this.hideVideos = Boolean(this.prefs.hideVideos);
+    this.photoBlur = this.prefs.photoBlur === undefined ? true : Boolean(this.prefs.photoBlur);
+    this.photoGroupVideos = Boolean(this.prefs.photoGroupVideos);
     this.baseModel = this.prefs.baseModel || "";
     this.category = this.prefs.category || "";
     this.tag = this.prefs.tag || "";
@@ -381,6 +383,8 @@ class GalleryApp {
       hideInstalled: this.hideInstalled,
       hideEarlyAccess: this.hideEarlyAccess,
       hideVideos: this.hideVideos,
+      photoBlur: this.photoBlur,
+      photoGroupVideos: this.photoGroupVideos,
       baseModel: this.baseModel,
       category: this.category,
       tag: this.tag,
@@ -560,11 +564,23 @@ class GalleryApp {
         this.renderResults();
       }));
       const options = el("div", "ng-filter-options");
-      options.append(this.buildCheckbox("Hide videos", this.hideVideos, (checked) => {
-        this.hideVideos = checked;
-        this.persist();
-        this.renderResults();
-      }));
+      options.append(
+        this.buildCheckbox("Blur NSFW", this.photoBlur, (checked) => {
+          this.photoBlur = checked;
+          this.persist();
+          this.renderResults();
+        }),
+        this.buildCheckbox("Group videos separately", this.photoGroupVideos, (checked) => {
+          this.photoGroupVideos = checked;
+          this.persist();
+          this.renderResults();
+        }),
+        this.buildCheckbox("Hide videos", this.hideVideos, (checked) => {
+          this.hideVideos = checked;
+          this.persist();
+          this.renderResults();
+        }),
+      );
       addGroup("Media", options);
       const muted = el("div", "ng-muted-list");
       if (!this.mutedCreators.length) {
@@ -1124,9 +1140,23 @@ class GalleryApp {
       this.results.appendChild(this.emptyState(this.photoError || "No photos matched these filters."));
       return;
     }
-    const grid = el("div", "ng-photo-grid");
-    for (const photo of items) grid.appendChild(this.buildPhotoCard(photo));
-    this.results.appendChild(grid);
+    if (this.photoGroupVideos) {
+      const videos = items.filter((photo) => String(photo.type || "").toLowerCase() === "video");
+      const images = items.filter((photo) => String(photo.type || "").toLowerCase() !== "video");
+      const renderGroup = (list, title, className) => {
+        if (!list.length) return;
+        this.results.appendChild(el("h3", "ng-dl-group", title));
+        const grid = el("div", `ng-photo-grid ${className}`);
+        for (const photo of list) grid.appendChild(this.buildPhotoCard(photo));
+        this.results.appendChild(grid);
+      };
+      renderGroup(images, `Photos (${images.length})`, "ng-photo-images");
+      renderGroup(videos, `Videos (${videos.length})`, "ng-photo-videos");
+    } else {
+      const grid = el("div", "ng-photo-grid");
+      for (const photo of items) grid.appendChild(this.buildPhotoCard(photo));
+      this.results.appendChild(grid);
+    }
     if (this.photoCursor) this.results.appendChild(this.moreButton(() => this.loadPhotos(false)));
   }
 
@@ -1393,6 +1423,13 @@ class GalleryApp {
     } else {
       art.appendChild(el("div", "ng-card-placeholder", "◇"));
     }
+    if (this.photoBlurred(photo)) {
+      art.appendChild(el("span", "ng-nsfw-badge", "NSFW"));
+      const reveal = el("button", "ng-nsfw-reveal", "Reveal");
+      reveal.type = "button";
+      reveal.addEventListener("click", (event) => { event.stopPropagation(); this.revealed.add(String(photo.id)); this.renderResults(); });
+      art.appendChild(reveal);
+    }
     if (photo.type === "video") art.appendChild(el("span", "ng-badge", "Video"));
     art.appendChild(el("span", "ng-level-badge", LEVELS.find((level) => level.bit === Number(photo.browsingLevel))?.label || ""));
     const select = () => {
@@ -1647,6 +1684,70 @@ class GalleryApp {
     return wrap;
   }
 
+  // Editable trigger-word block with saved presets (clean-room fork parity).
+  renderTriggerEditor(item, kind, triggerWords) {
+    const block = el("div", "ng-trigger-block");
+    block.appendChild(el("h3", "", "Trigger words"));
+    const tagWrap = el("div", "ng-tags");
+    for (const word of (triggerWords || []).slice(0, 24)) {
+      const chip = el("span", "ng-tag ng-trigger", word);
+      chip.title = "Click to add to trigger text";
+      chip.addEventListener("click", () => {
+        const current = ta.value.trim();
+        if (!current.toLowerCase().includes(String(word).toLowerCase())) ta.value = current ? `${current}, ${word}` : String(word);
+      });
+      tagWrap.appendChild(chip);
+    }
+    if (tagWrap.childElementCount) block.appendChild(tagWrap);
+
+    const preset = el("select", "ng-select ng-mini-select");
+    const ta = el("textarea", "ng-input ng-trigger-text");
+    ta.rows = 2;
+    ta.value = item.activation_text || (triggerWords || []).join(", ");
+    ta.placeholder = "Trigger words";
+    const nameInput = el("input", "ng-input ng-mini-input");
+    nameInput.type = "text";
+    nameInput.placeholder = "name for a new trigger";
+    const status = el("span", "ng-note");
+    const actions = el("div", "ng-trigger-actions");
+    const fill = (presets, active) => {
+      preset.replaceChildren();
+      const list = presets && presets.length ? presets : [{ name: "default", text: ta.value }];
+      for (const p of list) preset.appendChild(new Option(p.name === "default" ? "default (original)" : p.name, p.name));
+      if (active && [...preset.options].some((o) => o.value === active)) preset.value = active;
+    };
+    fill([{ name: "default", text: ta.value }], "default");
+
+    const post = async (action, name) => {
+      status.textContent = "Saving…";
+      try {
+        const data = await postJson("/illustrious/trigger", { kind, name: item.name, action, preset: name, activation_text: ta.value });
+        fill(data.presets || data.triggers || [], data.active || data.active_trigger || name);
+        if (data.activation_text != null) ta.value = data.activation_text;
+        status.textContent = action === "add" ? `Added ${name}. default unchanged` : action === "update" ? `Updated ${name}` : `Using ${name}`;
+        // reflect edits back onto the local item for instant re-render
+        item.activation_text = ta.value;
+      } catch (error) { status.textContent = String(error?.message || error); }
+    };
+
+    preset.addEventListener("change", () => post("select", preset.value));
+    actions.append(
+      button("Save", () => post("update", preset.value), "ng-button"),
+      button("Add preset", () => { const n = nameInput.value.trim(); if (n) post("add", n); }, "ng-button"),
+      button("Update preset", () => post("update", preset.value), "ng-button"),
+    );
+
+    // hydrate presets + active text
+    getJson(`/illustrious/info?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(item.name)}`)
+      .then((data) => {
+        fill(data.triggers || [], data.active_trigger || "default");
+        if (data.activation_text != null && !item.activation_text) ta.value = data.activation_text;
+      }).catch(() => {});
+
+    block.append(preset, ta, nameInput, actions, status);
+    return block;
+  }
+
   renderLocalDetail(item, kind = this.kind) {
     const wrap = el("div", "ng-detail-scroll");
     const media = el("div", "ng-detail-media");
@@ -1687,16 +1788,9 @@ class GalleryApp {
       for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
       wrap.appendChild(tags);
     }
-    // Trigger words (fork parity)
+    // Trigger words (fork parity): read-only tags + editable trigger + presets.
     const triggerWords = Array.isArray(item.trained_words) && item.trained_words.length ? item.trained_words : (item.activation_text ? [item.activation_text] : []);
-    if (triggerWords.length) {
-      const triggers = el("div", "ng-trigger-block");
-      triggers.appendChild(el("h3", "", "Trigger words"));
-      const tagWrap = el("div", "ng-tags");
-      for (const word of triggerWords.slice(0, 24)) tagWrap.appendChild(el("span", "ng-tag ng-trigger", word));
-      triggers.appendChild(tagWrap);
-      wrap.appendChild(triggers);
-    }
+    wrap.appendChild(this.renderTriggerEditor(item, kind, triggerWords));
     if (item.description) wrap.appendChild(el("p", "ng-description", stripHtml(item.description).slice(0, 600)));
     const links = el("div", "ng-download-box");
     if (item.model_id) links.append(button("Open on Civitai", () => window.open(`https://civitai.com/models/${item.model_id}`, "_blank", "noopener"), "ng-button"));
@@ -1749,6 +1843,39 @@ class GalleryApp {
     return wrap;
   }
 
+  // Fork parity: save a photo's prompt into the saved-prompt library with a
+  // title + prompt group (uses shared __illPromptStackAPI.postAction).
+  async savePhotoPromptToLibrary(photo) {
+    const api = window.__illPromptStackAPI;
+    if (typeof api?.postAction !== "function") { this.setStatus("Prompt library unavailable", true); return; }
+    if (!String(photo.prompt || "").trim()) { this.setStatus("This photo has no saved prompt", true); return; }
+    const fallbackTitle = `@${photo.username || "photo"} ${photo.id || ""}`.trim();
+    const title = window.prompt("Title for saved prompt", fallbackTitle);
+    if (title == null || !title.trim()) return;
+    // group picker: offer existing groups
+    let group = "";
+    try {
+      const lib = await api.getLibrary(true);
+      const groups = (lib?.groups || []).map((g) => `${g.name}`);
+      const choice = window.prompt(`Prompt group (blank = no group)${groups.length ? `\nExisting: ${groups.join(", ")}` : ""}`, "");
+      if (choice == null) return;
+      group = choice.trim();
+      let groupId = "";
+      if (group) {
+        let match = (lib?.groups || []).find((g) => String(g.name).toLowerCase() === group.toLowerCase());
+        if (!match) {
+          await api.postAction({ action: "add_group", name: group, parent: "" });
+          const reloaded = await api.getLibrary(true);
+          match = (reloaded?.groups || []).find((g) => String(g.name).toLowerCase() === group.toLowerCase());
+        }
+        groupId = match?.id || "";
+      }
+      await api.postAction({ action: "add_prompt", name: title.trim(), text: photo.prompt, group: groupId, tags: [] });
+      await api.reloadLibrary?.(true);
+      this.setStatus(`Saved “${title.trim()}” to the prompt library${group ? ` in ${group}` : ""}`);
+    } catch (error) { this.setStatus(String(error?.message || error), true); }
+  }
+
   renderPhotoDetail(photo) {
     const wrap = el("div", "ng-detail-scroll");
     const media = el("div", "ng-detail-media");
@@ -1794,6 +1921,7 @@ class GalleryApp {
       button("Use prompt", () => this.usePhotoPrompt(photo), "ng-primary"),
       button("Add resources", () => this.addPhotoResources(photo), "ng-button"),
       button("Copy prompt", () => this.copyPhotoPrompt(photo), "ng-button"),
+      ...(photo.prompt ? [button("Save prompt to library", () => this.savePhotoPromptToLibrary(photo), "ng-button")] : []),
       button("Mute creator", () => this.muteCreator(photo.username), "ng-button"),
       ...(photo.pageUrl ? [button("Open on Civitai", () => window.open(photo.pageUrl, "_blank", "noopener"), "ng-button")] : []),
     );
@@ -1960,7 +2088,7 @@ class GalleryApp {
   }
 
   photoBlurred(photo) {
-    return Number(photo.browsingLevel) >= 4 && !this.revealed.has(String(photo.id));
+    return this.photoBlur !== false && Number(photo.browsingLevel) >= 4 && !this.revealed.has(String(photo.id));
   }
 
   favoriteFolderName() {
@@ -2376,6 +2504,9 @@ function ensureStyle() {
     .ng-photo-art { position:relative; height:205px; background:#10151b; }
     .ng-photo-art img { width:100%; height:100%; object-fit:cover; display:block; }
     .ng-photo-art img.blurred { filter:blur(18px); transform:scale(1.08); }
+.ng-nsfw-badge { position:absolute; top:7px; right:7px; z-index:3; padding:2px 6px; border-radius:4px; background:#c43a3a; color:#fff; font-size:9px; font-weight:700; letter-spacing:.04em; }
+.ng-nsfw-reveal { position:absolute; inset:0; margin:auto; width:90px; height:32px; border:1px solid #637181; border-radius:7px; background:#111820e8; color:#fff; font-size:11px; cursor:pointer; z-index:4; }
+.ng-photo-art { position:relative; }
     .ng-level-badge { position:absolute; bottom:7px; right:7px; padding:3px 6px; border-radius:4px; background:#111820cc; color:#dbe7f6; font-size:9px; }
     .ng-filter-title { display:flex; align-items:center; justify-content:space-between; margin:0 0 14px; font-size:12px; font-weight:750; }
     .ng-filter-group { padding:0 0 14px; margin:0 0 13px; border-bottom:1px solid #29313b; }
