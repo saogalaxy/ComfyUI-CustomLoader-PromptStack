@@ -37,7 +37,7 @@ function ensureStyle() {
     .ill-gal-launcher-button { min-height:34px; font-weight:700; background:#2f6fdd !important; border-color:#2f6fdd !important; }
     .ill-gal-launcher-summary { color:#9aa2ad; font-size:11px; }
     .ill-gal-launcher-stack { display:flex; flex-direction:column; gap:4px; max-height:172px; overflow:auto; }
-    .ill-launcher-row { display:grid; grid-template-columns:16px 34px minmax(0,1fr) 24px; align-items:center; gap:6px; padding:4px; background:#14171c; border:1px solid #303640; border-radius:6px; }
+    .ill-launcher-row { display:grid; grid-template-columns:16px 34px minmax(0,1fr) auto 24px; align-items:center; gap:6px; padding:4px; background:#14171c; border:1px solid #303640; border-radius:6px; }
     .ill-launcher-row.off { opacity:.5; }
     .ill-launcher-row-body { display:flex; flex-direction:column; min-width:0; gap:3px; }
     .ill-launcher-row-body > strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
@@ -57,6 +57,9 @@ function ensureStyle() {
     .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
     .ill-launcher-strength input[type="number"] { width:42px; min-width:0; padding:1px 2px; font-size:9px; }
     .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; }
+.ill-launcher-order { display:flex; flex-direction:column; gap:2px; align-items:center; justify-content:center; }
+.ill-launcher-move { padding:0 5px !important; font-size:9px !important; line-height:1.4 !important; min-width:20px; }
+.ill-launcher-move:disabled { opacity:.3; cursor:default; }
     .ill-launcher-prompt-bar { display:flex; align-items:center; gap:5px; }
     .ill-launcher-prompt-bar button { flex:0 0 auto; }
     .ill-launcher-prompt-status { min-width:0; overflow:hidden; color:#9aa2ad; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
@@ -67,7 +70,7 @@ function ensureStyle() {
     .ill-launcher-prompt-stack { display:flex; flex-direction:column; gap:4px; max-height:145px; overflow:auto; }
     .ill-launcher-prompt-stack-head { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 7px; border-bottom:1px solid #303a47; color:#d5deeb; font-size:10px; }
     .ill-launcher-separator { width:auto !important; max-width:100px; padding:2px 4px !important; font-size:10px !important; }
-    .ill-launcher-prompt-row { display:grid; grid-template-columns:16px minmax(0,1fr) 24px; align-items:start; gap:5px; padding:5px; border:1px solid #303640; border-radius:5px; background:#1b2028; }
+    .ill-launcher-prompt-row { display:grid; grid-template-columns:16px minmax(0,1fr) auto 24px; align-items:start; gap:5px; padding:5px; border:1px solid #303640; border-radius:5px; background:#1b2028; }
     .ill-launcher-prompt-row.off { opacity:.5; }
     .ill-launcher-prompt-body { display:flex; flex-direction:column; gap:3px; min-width:0; }
     .ill-launcher-prompt-body strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
@@ -545,7 +548,19 @@ function renderLauncherStack(node) {
       paintSelection(node);
     });
     remove.className = "ill-launcher-remove";
-    row.append(enabled, image, body, remove);
+    // Reorder controls (up/down arrows) — fork parity.
+    const order = document.createElement("div");
+    order.className = "ill-launcher-order";
+    const up = actionButton("▲", () => moveItem(node, index, -1));
+    up.className = "ill-launcher-move";
+    up.title = "Move up";
+    up.disabled = index === 0;
+    const down = actionButton("▼", () => moveItem(node, index, 1));
+    down.className = "ill-launcher-move";
+    down.title = "Move down";
+    down.disabled = index === (node.__illStack || []).length - 1;
+    order.append(up, down);
+    row.append(enabled, image, body, order, remove);
 
     // Compact "edit trigger words" section per stacked LoRA (restores the
     // previous trigger editor on the visible stack, reusing preset storage).
@@ -705,9 +720,32 @@ function renderLauncherPromptStack(node) {
       node.setDirtyCanvas?.(true, true);
     });
     remove.className = "ill-launcher-remove";
-    row.append(enabled, body, remove);
+    // Reorder controls (up/down arrows) for the combined prompt stack.
+    const order = document.createElement("div");
+    order.className = "ill-launcher-order";
+    const up = actionButton("▲", () => movePromptItem(node, index, -1));
+    up.className = "ill-launcher-move";
+    up.title = "Move up";
+    up.disabled = index === 0;
+    const down = actionButton("▼", () => movePromptItem(node, index, 1));
+    down.className = "ill-launcher-move";
+    down.title = "Move down";
+    down.disabled = index === prompts.length - 1;
+    order.append(up, down);
+    row.append(enabled, body, order, remove);
     host.appendChild(row);
   }
+}
+
+function movePromptItem(node, index, delta) {
+  const stack = node.__illPromptStack || [];
+  const next = index + delta;
+  if (next < 0 || next >= stack.length) return;
+  const [item] = stack.splice(index, 1);
+  stack.splice(next, 0, item);
+  commitCombinedPromptStack(node);
+  renderLauncherPromptStack(node);
+  node.setDirtyCanvas?.(true, true);
 }
 
 function compactStrength(label, value, onChange) {
