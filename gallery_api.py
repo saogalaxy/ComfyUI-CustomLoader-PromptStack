@@ -6,6 +6,8 @@ import json
 import os
 import queue
 import re
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -17,7 +19,7 @@ from typing import Any
 import folder_paths
 from aiohttp import web
 
-from .metadata import read_sidecar_info, resolve_model_path
+from .metadata import find_preview_path, read_sidecar_info, resolve_model_path
 
 try:
     from server import PromptServer
@@ -202,6 +204,39 @@ def _load_history() -> None:
         pass
 
 
+def _write_civitai_sidecar(target: str, job: dict[str, Any]) -> None:
+    meta = job.get("sidecar") if isinstance(job.get("sidecar"), dict) else {}
+    if not meta or not (meta.get("modelId") or meta.get("modelVersionId")):
+        return
+    path = os.path.splitext(target)[0] + ".civitai.info"
+    if os.path.exists(path):
+        return
+    version_id = str(meta.get("modelVersionId") or "")
+    creator = str(meta.get("creator") or "")
+    payload = {
+        "modelId": meta.get("modelId") or "",
+        "modelVersionId": version_id,
+        "id": version_id or meta.get("modelId") or "",
+        "name": meta.get("modelName") or "",
+        "type": meta.get("modelType") or "",
+        "creator": {"username": creator} if creator else {},
+        "modelVersions": [
+            {
+                "id": version_id,
+                "name": meta.get("versionName") or "",
+                "baseModel": meta.get("baseModel") or "",
+                "trainedWords": meta.get("trainedWords") or [],
+            }
+        ],
+        "downloadedBy": "ComfyUI-Node-Gallery",
+        "downloadedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
 def _download_worker() -> None:
     while True:
         job_id = _queue.get()
@@ -244,6 +279,10 @@ def _download_worker() -> None:
                         if out.tell() % (8 * 1024 * 1024) < 1024 * 1024:
                             _write_history()
                 os.replace(temp, target)
+                try:
+                    _write_civitai_sidecar(target, job)
+                except OSError as exc:
+                    print(f"[Node Gallery] Could not write Civitai sidecar for {target}: {exc}")
                 with _jobs_lock:
                     job["status"] = "completed"
                     job["completed_at"] = time.time()
@@ -264,10 +303,42 @@ def _download_worker() -> None:
                 with _jobs_lock:
                     job["status"] = "failed"
                     job["error"] = str(exc)
+                    job["error_kind"] = _classify_download_error(exc)
                     job["failed_at"] = time.time()
         finally:
             _write_history()
             _queue.task_done()
+
+
+def _classify_download_error(exc: Exception) -> str:
+    """Classify a download failure for actionable UI messaging (clean-room)."""
+    text = str(exc).lower()
+    code = getattr(exc, "code", None)
+    if isinstance(exc, InterruptedError) or "cancel" in text:
+        return "cancelled"
+    if isinstance(exc, OSError) and not isinstance(exc, urllib.error.URLError):
+        if getattr(exc, "errno", None) in (28,) or "no space" in text or "disk full" in text or "not enough space" in text:
+            return "disk"
+        return "disk"
+    if code in (401, 403):
+        if "early access" in text or "early_access" in text or "buzz" in text or "insufficient" in text:
+            return "early_access"
+        return "auth"
+    if code == 404 or "not found" in text or "no such file" in text:
+        return "not_found"
+    if code == 429 or "too many requests" in text or "rate limit" in text or "rate_limit" in text:
+        return "rate_limited"
+    if isinstance(code, int) and code >= 500:
+        return "civitai"
+    if "early access" in text or "early_access" in text or "buzz" in text or "insufficient buzz" in text:
+        return "early_access"
+    if "401" in text or "403" in text or "unauthorized" in text or "forbidden" in text or "api key" in text or "api_key" in text or "invalid token" in text:
+        return "auth"
+    if "civitai" in text and ("5" in text or "server" in text or "unavailable" in text):
+        return "civitai"
+    if isinstance(exc, urllib.error.URLError) or "timed out" in text or "timeout" in text or "connection" in text or "network" in text or "name resolution" in text or "temporary failure" in text:
+        return "network"
+    return "unknown"
 
 
 def _ensure_workers() -> None:
@@ -362,25 +433,39 @@ def _read_json_file(path: str) -> dict[str, Any]:
 def _local_identity(model_path: str) -> dict[str, str]:
     base = os.path.splitext(model_path)[0]
     identity = {"model_id": "", "version_id": "", "creator": ""}
-    for suffix in (".civitai.info", ".api_info.json"):
+    for suffix in (".civitai.info", ".api_info.json", ".cm-info.json", ".json"):
         data = _read_json_file(base + suffix)
         if not data:
             continue
-        model_id = str(data.get("modelId") or data.get("model_id") or "")
-        if not model_id and not data.get("modelVersionId") and data.get("id"):
-            model_id = str(data.get("id"))
-        identity["model_id"] = model_id or identity["model_id"]
+        model_id = str(data.get("modelId") or data.get("ModelId") or data.get("model_id") or "")
+        version_id = str(
+            data.get("modelVersionId")
+            or data.get("ModelVersionId")
+            or data.get("VersionId")
+            or data.get("versionId")
+            or data.get("version_id")
+            or ""
+        )
         versions = data.get("modelVersions") if isinstance(data.get("modelVersions"), list) else []
         if versions and isinstance(versions[0], dict):
-            identity["version_id"] = str(versions[0].get("id") or identity["version_id"] or "")
-        identity["version_id"] = str(data.get("modelVersionId") or identity["version_id"] or "")
-        if not identity["version_id"] and data.get("modelId") and data.get("id"):
-            identity["version_id"] = str(data.get("id"))
+            first = versions[0]
+            version_id = version_id or str(first.get("id") or "")
+            if not model_id and first.get("modelId"):
+                model_id = str(first.get("modelId"))
+        if suffix != ".json":
+            if not model_id and not version_id and data.get("id"):
+                model_id = str(data.get("id"))
+            if not version_id and data.get("id") and str(data.get("id")) != model_id:
+                version_id = str(data.get("id"))
+        identity["model_id"] = model_id or identity["model_id"]
+        identity["version_id"] = version_id or identity["version_id"]
         creator = data.get("creator")
         if isinstance(creator, dict):
             identity["creator"] = str(creator.get("username") or identity["creator"] or "")
         elif creator:
             identity["creator"] = str(creator)
+        else:
+            identity["creator"] = str(data.get("AuthorUsername") or identity["creator"] or "")
         if identity["model_id"] and identity["version_id"]:
             break
     return identity
@@ -395,6 +480,7 @@ async def local_api(request: web.Request) -> web.Response:
             path = resolve_model_path(kind, name)
             info = read_sidecar_info(path) if path else {}
             identity = _local_identity(path) if path else {"model_id": "", "version_id": "", "creator": ""}
+            preview = find_preview_path(path) if path else None
             norm = str(name).replace("\\", "/")
             items.append({
                 "name": norm,
@@ -408,7 +494,7 @@ async def local_api(request: web.Request) -> web.Response:
                 "activation_text": info.get("activation_text") or "",
                 "model_name": info.get("model_name") or os.path.splitext(os.path.basename(norm))[0],
                 "description": info.get("description") or "",
-                "preview_url": f"/illustrious/preview?kind={kind}&name={urllib.parse.quote(norm)}",
+                "preview_url": f"/illustrious/preview?kind={kind}&name={urllib.parse.quote(norm)}" if preview else "",
                 **identity,
             })
         return web.json_response({"success": True, "items": items})
@@ -747,6 +833,53 @@ async def downloads_api(request: web.Request) -> web.Response:
                     _jobs.pop(key, None)
             _write_history()
             return web.json_response({"success": True, "removed": len(remove)})
+        if action == "cancel_all":
+            cancelled = 0
+            with _jobs_lock:
+                for job in _jobs.values():
+                    if job.get("status") in {"queued", "downloading"}:
+                        job["cancel_requested"] = True
+                        cancelled += 1
+            _write_history()
+            return web.json_response({"success": True, "cancelling": cancelled})
+        if action == "retry":
+            job_id = str(body.get("id") or "")
+            with _jobs_lock:
+                job = _jobs.get(job_id)
+                if not job or job.get("status") not in {"failed", "cancelled", "interrupted"}:
+                    raise ValueError("Only failed, cancelled, or interrupted downloads can be retried")
+                target = str(job.get("target_path") or "")
+                if not job.get("download_url") and not job.get("version_id"):
+                    raise ValueError("Cannot retry without a download URL or version ID")
+                job["status"] = "queued"
+                job["cancel_requested"] = False
+                job["error"] = ""
+                job["error_kind"] = ""
+                job["progress"] = 0
+                job["total"] = 0
+                job.pop("failed_at", None)
+                job.pop("cancelled_at", None)
+                job["retried_at"] = time.time()
+                _queue.put(job_id)
+            _write_history()
+            return web.json_response({"success": True, "id": job_id})
+        if action == "reveal":
+            job_id = str(body.get("id") or "")
+            with _jobs_lock:
+                job = _jobs.get(job_id)
+            if not job:
+                raise ValueError("Unknown download")
+            folder = os.path.dirname(str(job.get("target_path") or "")) or "."
+            try:
+                if sys.platform == "win32":
+                    os.startfile(folder)  # type: ignore[attr-defined]
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", folder])
+                else:
+                    subprocess.Popen(["xdg-open", folder])
+            except Exception as exc:
+                return web.json_response({"success": False, "error": str(exc)}, status=500)
+            return web.json_response({"success": True, "folder": folder})
         kind = str(body.get("kind") or "lora").lower()
         folder_kind = _folder_kind(kind)
         model = body.get("model") if isinstance(body.get("model"), dict) else {}
@@ -774,6 +907,16 @@ async def downloads_api(request: web.Request) -> web.Response:
             "target_path": target,
             "download_url": str(file_info.get("downloadUrl") or ""),
             "relative_path": os.path.relpath(target, root).replace("\\", "/"),
+            "sidecar": {
+                "modelId": str(model.get("id") or ""),
+                "modelVersionId": version_id,
+                "modelName": str(model.get("name") or ""),
+                "modelType": str(model.get("type") or ""),
+                "versionName": str(version.get("name") or ""),
+                "baseModel": str(version.get("baseModel") or ""),
+                "trainedWords": [str(word) for word in (version.get("trainedWords") or []) if str(word or "").strip()][:60],
+                "creator": str((model.get("creator") or {}).get("username") or "") if isinstance(model.get("creator"), dict) else str(model.get("creator") or ""),
+            },
             "status": "queued",
             "progress": 0,
             "total": int(float(file_info.get("sizeKB") or 0) * 1024),
@@ -805,6 +948,54 @@ async def downloads_api(request: web.Request) -> web.Response:
         return web.json_response({"success": False, "error": str(exc)}, status=400)
 
 
+async def local_delete_api(request: web.Request) -> web.Response:
+    """Delete a local model file (and its sidecars) after safety checks."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or request.query.get("kind") or "loras"))
+    name = str(body.get("name") or request.query.get("name") or "")
+    if not name:
+        return web.json_response({"success": False, "error": "Missing model name"}, status=400)
+    try:
+        path = resolve_model_path(kind, name)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=400)
+    if not path or not os.path.isfile(path):
+        return web.json_response({"success": False, "error": "Model file not found"}, status=404)
+    try:
+        roots = [os.path.abspath(p) for p in folder_paths.get_folder_paths(kind)]
+    except Exception:
+        roots = []
+    abspath = os.path.abspath(path)
+    inside = any(os.path.commonpath([root, abspath]) == root for root in roots if os.path.exists(root))
+    if roots and not inside:
+        return web.json_response({"success": False, "error": "Refusing to delete outside a model folder"}, status=403)
+    base = os.path.splitext(abspath)[0]
+    removed = []
+    try:
+        os.remove(abspath)
+        removed.append(os.path.basename(abspath))
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    sidecar_suffixes = (".civitai.info", ".api_info.json", ".cm-info.json", ".json", ".txt",
+                        ".jpg", ".jpeg", ".png", ".webp", ".preview.jpeg", ".preview.png", ".preview.jpg")
+    for suffix in sidecar_suffixes:
+        candidate = base + suffix
+        try:
+            if os.path.isfile(candidate):
+                os.remove(candidate)
+                removed.append(os.path.basename(candidate))
+        except OSError:
+            pass
+    try:
+        folder_paths.get_filename_list(kind)
+    except Exception:
+        pass
+    return web.json_response({"success": True, "removed": removed, "kind": kind, "name": name})
+
+
 def register_gallery_routes() -> None:
     if PromptServer is None or getattr(PromptServer, "instance", None) is None:
         return
@@ -814,6 +1005,7 @@ def register_gallery_routes() -> None:
     routes.get("/illustrious/gallery/search")(search_api)
     routes.get("/illustrious/gallery/images")(images_api)
     routes.get("/illustrious/gallery/local")(local_api)
+    routes.post("/illustrious/gallery/local/delete")(local_delete_api)
     routes.get("/illustrious/gallery/favorites")(favorites_api)
     routes.post("/illustrious/gallery/favorites")(favorites_api)
     routes.get("/illustrious/gallery/downloads")(downloads_api)

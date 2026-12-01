@@ -140,6 +140,21 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
             if v0.get("baseModel"):
                 info["base_model"] = str(v0["baseModel"])
 
+    # Civitai .civitai.info dump (also written by Node Gallery downloads)
+    civitai = _load_json(base + ".civitai.info")
+    if civitai:
+        if civitai.get("name"):
+            info["model_name"] = str(civitai["name"])
+        if not info["description"] and civitai.get("description"):
+            info["description"] = _strip_html(str(civitai["description"]))[:800]
+        merge_tags(civitai.get("tags"))
+        versions = civitai.get("modelVersions") if isinstance(civitai.get("modelVersions"), list) else []
+        if versions and isinstance(versions[0], dict):
+            v0 = versions[0]
+            merge_trained_words(v0.get("trainedWords") or [])
+            if v0.get("baseModel"):
+                info["base_model"] = str(v0["baseModel"])
+
     # Stability Matrix / Civitai Manager cm-info
     cm = _load_json(base + ".cm-info.json")
     if cm:
@@ -149,6 +164,8 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
             info["description"] = _strip_html(str(cm["ModelDescription"]))[:800]
         merge_tags(cm.get("Tags") or cm.get("tags"))
         merge_trained_words(cm.get("TrainedWords") or cm.get("trained_words"))
+        if cm.get("BaseModel"):
+            info["base_model"] = str(cm["BaseModel"])
 
     return info
 

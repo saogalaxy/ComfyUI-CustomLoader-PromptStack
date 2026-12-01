@@ -44,6 +44,15 @@ function ensureStyle() {
     .ill-launcher-thumb { width:34px !important; height:42px !important; object-fit:cover; border-radius:4px; background:#101318; }
     .ill-launcher-thumb-fallback { width:34px !important; height:42px !important; }
     .ill-launcher-strengths { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px; }
+.ill-launcher-trig-toggle { align-self:flex-start; margin-top:2px; padding:1px 6px; font-size:10px; border:1px solid #3a4452; border-radius:5px; background:#1d222a; color:#cfe0ff; cursor:pointer; }
+.ill-launcher-trig-toggle:hover { border-color:#5a6b84; }
+.ill-launcher-trig { grid-column:1 / -1; display:flex; flex-direction:column; gap:4px; padding:5px; border:1px solid #303640; border-radius:5px; background:#101319; }
+.ill-launcher-trig[hidden] { display:none; }
+.ill-launcher-trig-preset, .ill-launcher-trig-save input { min-width:0; padding:2px 4px; font-size:10px; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; }
+.ill-launcher-trig-text { width:100%; min-height:38px; padding:4px; font-size:10px; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; resize:vertical; }
+.ill-launcher-trig-save { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+.ill-launcher-trig-save button { padding:1px 6px; font-size:10px; border:1px solid #3a4452; border-radius:4px; background:#1d222a; color:#cfe0ff; cursor:pointer; }
+.ill-launcher-trig-tags { font-size:10px; }
     .ill-launcher-strength { display:grid; grid-template-columns:auto minmax(30px,1fr) 42px; align-items:center; gap:3px; color:#9aa2ad; font-size:9px; }
     .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
     .ill-launcher-strength input[type="number"] { width:42px; min-width:0; padding:1px 2px; font-size:9px; }
@@ -536,8 +545,97 @@ function renderLauncherStack(node) {
     });
     remove.className = "ill-launcher-remove";
     row.append(enabled, image, body, remove);
+
+    // Compact "edit trigger words" section per stacked LoRA (restores the
+    // previous trigger editor on the visible stack, reusing preset storage).
+    const trigToggle = actionButton("Triggers", () => {
+      const panel = row.querySelector(".ill-launcher-trig");
+      if (panel) panel.hidden = !panel.hidden;
+      trigToggle.textContent = panel && !panel.hidden ? "Triggers ▾" : "Triggers";
+    });
+    trigToggle.className = "ill-launcher-trig-toggle";
+    trigToggle.title = "Edit trigger words sent out the activation output";
+    const trigPanel = buildLauncherTriggerEditor(node, item);
+    trigPanel.hidden = true;
+    body.appendChild(trigToggle);
+    row.appendChild(trigPanel);
     host.appendChild(row);
   }
+}
+
+function buildLauncherTriggerEditor(node, item) {
+  const panel = document.createElement("div");
+  panel.className = "ill-launcher-trig";
+
+  const preset = document.createElement("select");
+  preset.className = "ill-launcher-trig-preset";
+  const current = document.createElement("option");
+  current.value = item.preset || "default";
+  current.textContent = item.preset === "default" ? "default (original)" : item.preset || "default (original)";
+  preset.appendChild(current);
+
+  const trigger = document.createElement("textarea");
+  trigger.className = "ill-launcher-trig-text";
+  trigger.value = item.trigger || "";
+  trigger.placeholder = "Trigger words sent out the activation output";
+  trigger.rows = 2;
+  trigger.addEventListener("input", () => {
+    item.trigger = trigger.value;
+    item.trigger_loaded = true;
+    commit(node);
+  });
+
+  const tags = document.createElement("div");
+  tags.className = "ill-row-tags ill-launcher-trig-tags";
+
+  const saveRow = document.createElement("div");
+  saveRow.className = "ill-row-save ill-launcher-trig-save";
+  const presetName = document.createElement("input");
+  presetName.type = "text";
+  presetName.placeholder = "name for a new trigger";
+  const status = document.createElement("span");
+  status.className = "ill-save-status";
+  const addBtn = actionButton("Add", () => saveRowPreset(node, item, "add", preset, trigger, presetName, status));
+  const updateBtn = actionButton("Update", () => saveRowPreset(node, item, "update", preset, trigger, presetName, status));
+  const useTags = actionButton("Add tags to trigger", () => addTagsToTrigger(node, item, trigger, status));
+  saveRow.append(presetName, addBtn, updateBtn, useTags, status);
+
+  preset.addEventListener("change", () => {
+    const known = (item.__triggers || []).find((entry) => entry.name === preset.value);
+    item.preset = preset.value;
+    if (known) {
+      item.trigger = known.text || "";
+      item.trigger_loaded = true;
+      trigger.value = item.trigger;
+    }
+    commit(node);
+    status.style.color = "#9c9";
+    status.textContent = "Saving…";
+    postTriggerPreset(item, "select", item.preset, item.trigger)
+      .then((data) => {
+        item.__triggers = data.presets || item.__triggers;
+        item.preset = data.active || item.preset;
+        item.trigger = data.activation_text ?? item.trigger;
+        item.trigger_loaded = true;
+        trigger.value = item.trigger;
+        fillPresetOptions(preset, item.__triggers, item.preset);
+        patchInfoCache(item.name, {
+          triggers: data.presets,
+          active_trigger: data.active,
+          activation_text: data.activation_text,
+        });
+        commit(node);
+        status.textContent = `Using ${item.preset}`;
+      })
+      .catch((err) => {
+        status.style.color = "#f99";
+        status.textContent = String(err);
+      });
+  });
+
+  panel.append(preset, trigger, tags, saveRow);
+  hydratePresets(node, item, preset, trigger, tags);
+  return panel;
 }
 
 function renderLauncherPromptStack(node) {

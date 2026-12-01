@@ -20,6 +20,22 @@ const KINDS = [
 ];
 const PREFS_KEY = "node-gallery-prefs-v1";
 
+// Download failure classification labels + actionable advice (clean-room parity).
+const DOWNLOAD_ERROR_LABEL = {
+  early_access: "Early access", auth: "API key / permission", not_found: "File not found",
+  rate_limited: "Rate limited", civitai: "Civitai error", network: "Network", disk: "Disk",
+  cancelled: "Cancelled", unknown: "Error",
+};
+const DOWNLOAD_ERROR_ADVICE = {
+  early_access: "Unlock this model on Civitai (Buzz), then retry.",
+  auth: "Check your Civitai API key in Settings, or the model may require a logged-in account.",
+  not_found: "The file may have moved or been removed on Civitai.",
+  rate_limited: "Civitai is throttling requests. Wait a moment and retry.",
+  civitai: "Civitai had a server problem. Retry in a moment.",
+  network: "Check your connection and retry.",
+  disk: "Free up disk space or pick a different download folder, then retry.",
+};
+
 const apps = new WeakMap();
 
 function el(tag, className, text) {
@@ -195,6 +211,7 @@ class GalleryApp {
     this.downloadItems = [];
     this.downloadTimer = 0;
     this.downloadsLoading = false;
+    this.downloadRefreshQueued = false;
     this.completedDownloads = new Set();
     this.downloadBaselineReady = false;
     this.selected = { model: null, local: null, photo: null, favorite: null };
@@ -266,14 +283,12 @@ class GalleryApp {
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(() => {
         if (this.view === "discover") this.loadDiscover(true);
-        else if (this.view === "photos") this.loadPhotos(true);
         else this.renderResults();
       }, 350);
     });
     this.search.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       if (this.view === "discover") this.loadDiscover(true);
-      else if (this.view === "photos") this.loadPhotos(true);
       else this.renderResults();
     });
 
@@ -312,7 +327,20 @@ class GalleryApp {
 
   bind() {
     this.onKey = (event) => {
-      if (event.key === "Escape") this.close();
+      if (event.key === "Escape") { this.close(); return; }
+      // Arrow-key card navigation (fork parity)
+      if (event.target && /input|textarea|select/i.test(event.target.tagName || "")) return;
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+      const cards = [...this.results.querySelectorAll(".ng-card, .ng-photo-card")];
+      if (!cards.length) return;
+      event.preventDefault();
+      const current = cards.indexOf(document.activeElement);
+      const step = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+      const next = current < 0 ? 0 : Math.max(0, Math.min(cards.length - 1, current + step));
+      const card = cards[next];
+      card.focus();
+      card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      card.click();
     };
     this.root.addEventListener("mousedown", (event) => {
       if (event.target === this.root) this.close();
@@ -378,7 +406,13 @@ class GalleryApp {
 
   setView(view) {
     if (!["discover", "photos", "local", "favorites", "downloads", "settings"].includes(view)) return;
-    this.view = view;
+    // Per-view retained selection (fork parity)
+    if (!this.viewSelected) this.viewSelected = {};
+    if (view !== this.view) {
+      this.viewSelected[this.view] = { ...this.selected };
+      this.view = view;
+      this.selected = { ...this.selected, ...(this.viewSelected[view] || {}) };
+    }
     if (view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
     if (view === "discover" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
     this.persist();
@@ -428,7 +462,7 @@ class GalleryApp {
       btn.classList.toggle("active", id === this.view);
     }
     this.settingsButton.classList.toggle("active", this.view === "settings");
-    const showKinds = this.view === "discover" || this.view === "local";
+    const showKinds = this.view === "discover" || this.view === "local" || this.view === "favorites";
     this.kindTabs.hidden = !showKinds;
     for (const [id, btn] of Object.entries(this.kindButtons)) {
       btn.classList.toggle("active", id === this.kind);
@@ -601,6 +635,7 @@ class GalleryApp {
   }
 
   renderResults() {
+    const savedScroll = this.results.scrollTop; // preserve scroll on background refresh
     this.results.replaceChildren();
     if (this.view === "discover") this.renderModelGrid();
     else if (this.view === "photos") this.renderPhotoGrid();
@@ -608,6 +643,8 @@ class GalleryApp {
     else if (this.view === "favorites") this.renderFavoriteGrid();
     else if (this.view === "downloads") this.renderDownloads();
     else this.renderSettings();
+    // restore scroll position after re-render
+    window.requestAnimationFrame(() => { this.results.scrollTop = savedScroll; });
   }
 
   renderDetail() {
@@ -687,7 +724,7 @@ class GalleryApp {
       const parts = String(item.folder || "").split("/").filter(Boolean);
       for (let index = 0; index < parts.length; index += 1) {
         const path = parts.slice(0, index + 1).join("/");
-        folders.set(path, (folders.get(path) || 0) + (index === parts.length - 1 ? 1 : 0));
+        folders.set(path, (folders.get(path) || 0) + 1);
       }
     }
     const wrap = el("div", "ng-folder-tree");
@@ -961,7 +998,10 @@ class GalleryApp {
   }
 
   async loadDownloads() {
-    if (this.downloadsLoading) return;
+    if (this.downloadsLoading) {
+      this.downloadRefreshQueued = true;
+      return;
+    }
     this.downloadsLoading = true;
     window.clearTimeout(this.downloadTimer);
     try {
@@ -988,6 +1028,10 @@ class GalleryApp {
       this.setStatus(`Could not load downloads: ${error.message || error}`, true);
     } finally {
       this.downloadsLoading = false;
+      if (this.downloadRefreshQueued) {
+        this.downloadRefreshQueued = false;
+        this.loadDownloads();
+      }
     }
   }
 
@@ -1054,9 +1098,12 @@ class GalleryApp {
 
   renderDownloads() {
     const jobs = [...this.downloadItems].sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+    const active = jobs.filter((job) => ["queued", "downloading"].includes(job.status));
+    const history = jobs.filter((job) => !["queued", "downloading"].includes(job.status));
     const bar = el("div", "ng-download-bar");
     bar.append(
-      el("span", "ng-note", `${jobs.filter((job) => ["queued", "downloading"].includes(job.status)).length} active · ${jobs.length} total`),
+      el("span", "ng-note", `${active.length} active · ${history.length} finished · ${jobs.length} total`),
+      button("Cancel all", () => this.postDownloadAction({ action: "cancel_all" }), "ng-button"),
       button("Clear finished", () => this.postDownloadAction({ action: "clear_finished" }), "ng-button"),
     );
     if (jobs.length) this.results.appendChild(bar);
@@ -1064,9 +1111,18 @@ class GalleryApp {
       this.results.appendChild(this.emptyState("No downloads yet. Queue a model from Discover."));
       return;
     }
-    const list = el("div", "ng-download-list");
-    for (const job of jobs) list.appendChild(this.buildDownloadRow(job));
-    this.results.appendChild(list);
+    if (active.length) {
+      this.results.appendChild(el("h3", "ng-dl-group", `In progress (${active.length})`));
+      const list = el("div", "ng-download-list");
+      for (const job of active) list.appendChild(this.buildDownloadRow(job));
+      this.results.appendChild(list);
+    }
+    if (history.length) {
+      this.results.appendChild(el("h3", "ng-dl-group", `History (${history.length})`));
+      const list = el("div", "ng-download-list");
+      for (const job of history) list.appendChild(this.buildDownloadRow(job));
+      this.results.appendChild(list);
+    }
   }
 
   renderSettings() {
@@ -1151,6 +1207,7 @@ class GalleryApp {
     }
     art.appendChild(el("span", "ng-badge", version.baseModel || model.type || "Model"));
     if (installed) art.appendChild(el("span", "ng-installed", "Installed"));
+    if (this.modelIsEarlyAccess(model)) art.appendChild(el("span", "ng-lock", "🔒 Early access"));
     const star = el("button", "ng-star", favorite ? "★" : "☆");
     star.type = "button";
     star.title = favorite ? "Remove favorite" : "Add favorite";
@@ -1256,7 +1313,7 @@ class GalleryApp {
     } else {
       art.appendChild(el("div", "ng-card-placeholder", (item.name || "?").slice(0, 1).toUpperCase()));
     }
-    art.appendChild(el("span", "ng-badge", item.asset_kind === "checkpoint" ? "Checkpoint" : "LoRA"));
+    art.appendChild(el("span", "ng-badge", item.type === "unet" ? "UNet" : item.asset_kind === "checkpoint" ? "Checkpoint" : "LoRA"));
     if (this.favoriteLocalAsset(item)) art.appendChild(el("span", "ng-installed", "Installed"));
     const body = el("div", "ng-card-body");
     body.append(el("div", "ng-card-title", item.name || "Untitled"));
@@ -1327,23 +1384,56 @@ class GalleryApp {
   }
 
   buildDownloadRow(job) {
-    const row = el("div", "ng-download-row");
+    const row = el("div", `ng-download-row is-${job.status}`);
     const info = el("div", "ng-download-info");
     info.append(
       el("strong", "", job.model_name || job.filename || "Civitai download"),
-      el("span", "", [job.version_name, job.status, job.error].filter(Boolean).join(" · ")),
+      el("span", "", [job.version_name, job.status, job.filename].filter(Boolean).join(" · ")),
       el("small", "", job.target_path || ""),
     );
+    // error classification + advice (fork parity)
+    if (job.error) {
+      const kind = job.error_kind || "unknown";
+      info.appendChild(el("small", `ng-dl-error is-${kind}`, `${DOWNLOAD_ERROR_LABEL[kind] || "Error"}: ${job.error}`));
+      const advice = DOWNLOAD_ERROR_ADVICE[kind];
+      if (advice) info.appendChild(el("small", "ng-dl-advice", advice));
+    }
     row.appendChild(info);
-    if (["queued", "downloading"].includes(job.status)) {
+    const active = ["queued", "downloading"].includes(job.status);
+    const actions = el("div", "ng-download-actions");
+    if (active) {
       const progress = el("progress");
       progress.max = Number(job.total || 0) || 1;
       progress.value = Number(job.progress || 0);
+      const pct = job.total ? ` ${Math.floor((Number(job.progress || 0) / Number(job.total)) * 100)}%` : "";
+      actions.appendChild(el("span", "ng-dl-pct", pct.trim()));
       row.appendChild(progress);
-      row.appendChild(button("Cancel", () => this.postDownloadAction({ action: "cancel", id: job.id }), "ng-mini"));
+      actions.appendChild(button("Cancel", () => this.postDownloadAction({ action: "cancel", id: job.id }), "ng-mini"));
     } else {
       row.appendChild(el("span", `ng-download-state is-${job.status}`, job.status));
+      if (["failed", "cancelled", "interrupted"].includes(job.status)) actions.appendChild(button("Retry", () => this.postDownloadAction({ action: "retry", id: job.id }), "ng-mini"));
+      if (job.status === "completed") actions.appendChild(button("Open folder", () => this.postDownloadAction({ action: "reveal", id: job.id }), "ng-mini"));
     }
+    row.appendChild(actions);
+    // expandable details
+    const details = el("details", "ng-download-details");
+    details.appendChild(el("summary", "", "Details"));
+    const grid = el("div", "ng-dl-facts");
+    const triggers = Array.isArray(job.sidecar?.trainedWords) ? job.sidecar.trainedWords : [];
+    for (const [label, value] of [
+      ["Model", job.model_name], ["Version", job.version_name], ["Kind", job.kind], ["File", job.filename],
+      ["Size", job.total ? sizeLabel(job.total / 1024) : ""], ["Saved to", job.target_path],
+      ["Civitai model", job.model_id], ["Civitai version", job.version_id],
+      ["Queued", job.created_at ? new Date(Number(job.created_at) * 1000).toLocaleString() : ""],
+      ["Finished", job.completed_at || job.failed_at ? new Date(Number(job.completed_at || job.failed_at) * 1000).toLocaleString() : ""],
+      ["Trigger words", triggers.join(", ")], ["Error", job.error],
+    ].filter(([, v]) => v)) {
+      const cell = el("div", "ng-dl-fact");
+      cell.append(el("span", "ng-dl-fact-label", label), el("span", "", String(value)));
+      grid.appendChild(cell);
+    }
+    details.appendChild(grid);
+    row.appendChild(details);
     return row;
   }
 
@@ -1365,6 +1455,23 @@ class GalleryApp {
 
   // ---------------------------------------------------------------- details
 
+  versionGalleryImages(model, version) {
+    const images = [];
+    const push = (src) => { if (src && !images.includes(src)) images.push(src); };
+    for (const image of version?.images || []) {
+      if (!image || image.type === "video") continue;
+      push(image.url || image.thumbnail || "");
+    }
+    for (const v of model?.modelVersions || []) {
+      for (const image of v.images || []) {
+        if (!image || image.type === "video") continue;
+        push(image.url || image.thumbnail || "");
+      }
+    }
+    if (!images.length) push(modelImage(model, 700));
+    return images.filter(Boolean);
+  }
+
   renderModelDetail(model) {
     const wrap = el("div", "ng-detail-scroll");
     const versions = Array.isArray(model.modelVersions) ? model.modelVersions : [];
@@ -1374,14 +1481,33 @@ class GalleryApp {
     this.fileIndex = Math.min(this.fileIndex, Math.max(0, files.length - 1));
 
     const media = el("div", "ng-detail-media");
-    const image = modelImage(model, 700);
-    if (image) {
-      const img = el("img");
-      img.alt = "";
-      img.src = image;
-      media.appendChild(img);
-    } else {
-      media.appendChild(el("div", "ng-card-placeholder", (model.name || "?").slice(0, 1).toUpperCase()));
+    const galleryImages = this.versionGalleryImages(model, version);
+    const hero = el("div", "ng-gallery-hero");
+    const heroImg = el("img");
+    heroImg.alt = "";
+    if (galleryImages.length) heroImg.src = galleryImages[0]; else heroImg.style.display = "none";
+    hero.appendChild(heroImg);
+    if (!galleryImages.length) hero.appendChild(el("div", "ng-card-placeholder", (model.name || "?").slice(0, 1).toUpperCase()));
+    media.appendChild(hero);
+    if (galleryImages.length > 1) {
+      const strip = el("div", "ng-gallery-strip");
+      galleryImages.slice(0, 12).forEach((src, index) => {
+        const thumb = el("button", `ng-gallery-thumb${index === 0 ? " active" : ""}`);
+        thumb.type = "button";
+        const img = el("img");
+        img.loading = "lazy";
+        img.alt = "";
+        img.src = src;
+        thumb.appendChild(img);
+        thumb.addEventListener("click", () => {
+          heroImg.style.display = "";
+          heroImg.src = src;
+          for (const node of strip.querySelectorAll(".ng-gallery-thumb")) node.classList.remove("active");
+          thumb.classList.add("active");
+        });
+        strip.appendChild(thumb);
+      });
+      media.appendChild(strip);
     }
     wrap.appendChild(media);
 
@@ -1394,15 +1520,34 @@ class GalleryApp {
     wrap.appendChild(head);
 
     const facts = el("div", "ng-facts");
-    for (const text of [model.type, version.baseModel, sizeLabel(file.sizeKB), file.format].filter(Boolean)) {
-      facts.appendChild(el("span", "ng-fact", text));
-    }
+    const published = version.publishedAt || version.createdAt || model.publishedAt || model.createdAt || "";
+    const factsText = [
+      model.type, version.baseModel, sizeLabel(file.sizeKB), file.format,
+      published ? new Date(published).toLocaleDateString() : "",
+      file.metadata?.format, file.metadata?.size,
+    ].filter(Boolean);
+    for (const text of [...new Set(factsText)]) facts.appendChild(el("span", "ng-fact", text));
     wrap.appendChild(facts);
 
     if (Array.isArray(model.tags) && model.tags.length) {
       const tags = el("div", "ng-tags");
-      for (const tag of model.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
+      for (const tag of model.tags.slice(0, 16)) {
+        const chip = el("button", "ng-tag ng-tag-click", tag);
+        chip.type = "button";
+        chip.title = `Filter by tag: ${tag}`;
+        chip.addEventListener("click", () => { this.tag = tag; this.persist(); this.renderChips(); this.setView("discover"); if (this.view === "discover") this.loadDiscover(true); });
+        tags.appendChild(chip);
+      }
       wrap.appendChild(tags);
+    }
+
+    if (this.modelIsEarlyAccess(model) && !this.modelInstalled(model)) {
+      const locked = el("div", "ng-locked");
+      locked.append(
+        el("p", "", "🔒 Early access: this model needs to be unlocked on Civitai (Buzz) before it can be downloaded here."),
+        button("Unlock on Civitai", () => window.open(`https://civitai.com/models/${model.id}`, "_blank", "noopener"), "ng-button"),
+      );
+      wrap.appendChild(locked);
     }
 
     const description = stripHtml(model.description);
@@ -1448,7 +1593,17 @@ class GalleryApp {
       const triggers = el("div", "ng-trigger-block");
       triggers.appendChild(el("h3", "", "Trigger words"));
       const tagWrap = el("div", "ng-tags");
-      for (const word of version.trainedWords.slice(0, 24)) tagWrap.appendChild(el("span", "ng-tag", word));
+      for (const word of version.trainedWords.slice(0, 24)) {
+        const chip = el("button", "ng-tag ng-trigger", word);
+        chip.type = "button";
+        chip.title = "Copy trigger word";
+        chip.addEventListener("click", () => {
+          navigator.clipboard?.writeText(word).catch(() => {});
+          chip.classList.add("copied");
+          window.setTimeout(() => chip.classList.remove("copied"), 900);
+        });
+        tagWrap.appendChild(chip);
+      }
       triggers.appendChild(tagWrap);
       wrap.appendChild(triggers);
     }
@@ -1481,17 +1636,47 @@ class GalleryApp {
       facts.appendChild(el("span", "ng-fact", text));
     }
     wrap.appendChild(facts);
+    // Civitai match status (fork parity)
+    const match = el("div", `ng-match ${item.model_id || item.version_id ? "is-matched" : "is-unmatched"}`,
+      item.model_id || item.version_id
+        ? `Civitai match: ${[item.model_id && `model ${item.model_id}`, item.version_id && `version ${item.version_id}`].filter(Boolean).join(" · ")}`
+        : "No Civitai match");
+    wrap.appendChild(match);
+    // File information (fork parity)
+    const fileInfo = el("div", "ng-facts ng-file-info");
+    for (const text of [kind, item.name, item.folder || "model root", item.base_model, item.creator, sizeLabel((item.size || 0) / 1024)].filter(Boolean)) {
+      fileInfo.appendChild(el("span", "ng-fact", String(text)));
+    }
+    wrap.appendChild(fileInfo);
     if (Array.isArray(item.tags) && item.tags.length) {
       const tags = el("div", "ng-tags");
       for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
       wrap.appendChild(tags);
     }
-    if (item.activation_text) wrap.appendChild(el("p", "ng-description", item.activation_text));
-    if (item.model_id) {
-      const links = el("div", "ng-download-box");
-      links.append(button("Open on Civitai", () => window.open(`https://civitai.com/models/${item.model_id}`, "_blank", "noopener"), "ng-button"));
-      wrap.appendChild(links);
+    // Trigger words (fork parity)
+    const triggerWords = Array.isArray(item.trained_words) && item.trained_words.length ? item.trained_words : (item.activation_text ? [item.activation_text] : []);
+    if (triggerWords.length) {
+      const triggers = el("div", "ng-trigger-block");
+      triggers.appendChild(el("h3", "", "Trigger words"));
+      const tagWrap = el("div", "ng-tags");
+      for (const word of triggerWords.slice(0, 24)) tagWrap.appendChild(el("span", "ng-tag ng-trigger", word));
+      triggers.appendChild(tagWrap);
+      wrap.appendChild(triggers);
     }
+    if (item.description) wrap.appendChild(el("p", "ng-description", stripHtml(item.description).slice(0, 600)));
+    const links = el("div", "ng-download-box");
+    if (item.model_id) links.append(button("Open on Civitai", () => window.open(`https://civitai.com/models/${item.model_id}`, "_blank", "noopener"), "ng-button"));
+    // Delete local model + rescan (fork parity)
+    links.append(button("Delete local file", async () => {
+      if (!window.confirm(`Delete ${item.name}? This removes the model file and its sidecars from disk.`)) return;
+      try {
+        await postJson("/illustrious/gallery/local/delete", { kind, name: item.name });
+        this.selected.local = null;
+        await this.loadLocal(true);
+        this.setStatus("Deleted local model");
+      } catch (error) { this.setStatus(String(error?.message || error), true); }
+    }, "ng-danger"));
+    wrap.appendChild(links);
     if (kind === "loras") {
       const inStack = this.stackForNode().some((entry) => String(entry.name).toLowerCase() === String(item.name).toLowerCase());
       const box = el("div", "ng-download-box");
@@ -1688,6 +1873,13 @@ class GalleryApp {
   filteredFavorites() {
     const query = this.query.trim().toLowerCase();
     return (this.favoriteStore.items || []).filter((item) => {
+      if (this.kind === "unet") {
+        if (item.type !== "unet") return false;
+      } else if (this.kind === "checkpoints") {
+        if (item.asset_kind !== "checkpoint" || item.type === "unet") return false;
+      } else if (item.asset_kind !== "lora") {
+        return false;
+      }
       if (this.favoriteFolder === "__unfiled" && item.folder_id) return false;
       if (this.favoriteFolder && this.favoriteFolder !== "__unfiled" && item.folder_id !== this.favoriteFolder) return false;
       if (!query) return true;
@@ -1795,7 +1987,7 @@ class GalleryApp {
       name: item.model_name || item.label,
       creator: item.creator || "",
       base_model: item.base_model || "",
-      type: this.kind,
+      type: kind,
       preview_url: item.preview_url || "",
       local: {
         model_id: String(item.model_id || ""),
@@ -1823,6 +2015,8 @@ class GalleryApp {
       }
       this.renderResults();
       this.renderDetail();
+      this.renderSidebar();
+      this.renderChips();
       this.setStatus(currentlyFavorite ? "Removed from favorites" : "Added to favorites");
     } catch (error) {
       this.setStatus(String(error?.message || error), true);
@@ -2033,6 +2227,19 @@ class GalleryApp {
 
   // ---------------------------------------------------------------- installed
 
+  // Fork parity (clean-room): early-access / Buzz-unlock detection.
+  modelIsEarlyAccess(model) {
+    const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
+    return versions.some((version) => String(version.availability || "").toLowerCase() === "earlyaccess"
+      || version.isEarlyAccess === true
+      || (version.earlyAccessDeadline && new Date(version.earlyAccessDeadline).getTime() > Date.now()));
+  }
+
+  modelHasDownload(model) {
+    const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
+    return versions.some((version) => (version.files || []).some((file) => String(file.downloadUrl || file.url || "").startsWith("http")));
+  }
+
   modelInstalled(model) {
     const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
     for (const kind of ["loras", "checkpoints", "unet"]) {
@@ -2083,6 +2290,7 @@ function ensureStyle() {
   style.textContent = `
     .ng-overlay { position:fixed; inset:0; z-index:9800; padding:18px; background:#05070ac2; color:#e8edf5; font-family:Inter,"Segoe UI",Arial,sans-serif; }
     .ng-overlay * { box-sizing:border-box; }
+    .ng-overlay [hidden] { display:none !important; }
     .ng-app { height:100%; min-height:560px; display:grid; grid-template-rows:58px minmax(0,1fr); overflow:hidden; border:1px solid #3a424e; border-radius:12px; background:#111419; box-shadow:0 24px 80px #000c; }
     .ng-topbar { display:flex; align-items:center; gap:16px; padding:0 18px; border-bottom:1px solid #303844; background:#171b22; }
     .ng-brand { display:flex; align-items:center; gap:9px; min-width:180px; font-size:15px; font-weight:750; }
