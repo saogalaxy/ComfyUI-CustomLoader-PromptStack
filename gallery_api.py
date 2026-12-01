@@ -1083,6 +1083,182 @@ async def mkdir_api(request: web.Request) -> web.Response:
     return web.json_response({"success": True, "path": directory, "relative_path": rel, "kind": kind, "root": os.path.abspath(root)})
 
 
+# ---- Assets tab: browse past outputs (all media incl. GLB 3D) ---------------
+ASSET_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif", ".tif", ".tiff")
+ASSET_VIDEO_EXTS = (".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v", ".mpg", ".mpeg", ".gif")
+ASSET_3D_EXTS = (".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply", ".usdz", ".usd", ".3mf", ".dae")
+ASSET_ALL_EXTS = ASSET_IMAGE_EXTS + ASSET_VIDEO_EXTS + ASSET_3D_EXTS
+
+
+def _asset_kind(path: str) -> str:
+    ext = os.path.splitext(path)[1].lower()
+    if ext in ASSET_3D_EXTS:
+        return "3d"
+    if ext in ASSET_VIDEO_EXTS:
+        return "video"
+    return "image"
+
+
+def _assets_root() -> str:
+    try:
+        return os.path.abspath(folder_paths.get_output_directory())
+    except Exception:
+        return os.path.abspath(os.path.join(folder_paths.models_dir, "..", "output"))
+
+
+def _asset_prompt(path: str) -> str:
+    """Best-effort embedded generation prompt for reuse."""
+    try:
+        info = read_sidecar_info(path)
+        return str(info.get("activation_text") or "").strip()
+    except Exception:
+        return ""
+
+
+def _slim_asset(root: str, path: str) -> dict[str, Any]:
+    rel = os.path.relpath(path, root).replace("\\", "/")
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        size = 0
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = 0
+    kind = _asset_kind(path)
+    return {
+        "name": os.path.basename(path),
+        "relative_path": rel,
+        "folder": os.path.dirname(rel).replace("\\", "/") if os.path.dirname(rel) else "",
+        "kind": kind,
+        "type": kind,
+        "ext": os.path.splitext(path)[1].lower(),
+        "size": size,
+        "mtime": mtime,
+        "url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}",
+        "download_url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}&download=1",
+        "prompt": _asset_prompt(path) if kind == "image" else "",
+    }
+
+
+async def assets_api(request: web.Request) -> web.Response:
+    root = _assets_root()
+    kind = str(request.query.get("kind") or "").strip().lower()  # ""|image|video|3d
+    folder = _safe_subfolder(request.query.get("folder") or "")
+    query = str(request.query.get("query") or "").strip().lower()
+    try:
+        limit = max(1, min(int(request.query.get("limit", "500")), 2000))
+    except ValueError:
+        limit = 500
+    base = os.path.abspath(os.path.join(root, folder))
+    if not _path_inside(root, base) or not os.path.isdir(base):
+        base = root
+    items = []
+    folders = set()
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in {"node_modules", "__pycache__"}]
+        for fname in filenames:
+            if fname.startswith("."):
+                continue
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in ASSET_ALL_EXTS:
+                continue
+            full = os.path.join(dirpath, fname)
+            rel = os.path.relpath(full, root).replace("\\", "/")
+            k = _asset_kind(full)
+            if kind and kind not in (k, k.replace("3d", "3d")) and not (kind == "3d" and k == "3d"):
+                if kind != k:
+                    continue
+            if query and query not in fname.lower() and query not in rel.lower():
+                continue
+            items.append(_slim_asset(root, full))
+    # collect folder tree (relative to root)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        rel = os.path.relpath(dirpath, root).replace("\\", "/")
+        if rel != ".":
+            folders.add(rel)
+    items.sort(key=lambda a: (a["mtime"] or 0), reverse=True)
+    return web.json_response({
+        "success": True,
+        "root": root,
+        "folder": folder,
+        "items": items[:limit],
+        "total": len(items),
+        "folders": sorted(folders),
+        "kinds": {"image": sum(1 for i in items if i["kind"] == "image"), "video": sum(1 for i in items if i["kind"] == "video"), "3d": sum(1 for i in items if i["kind"] == "3d")},
+    })
+
+
+async def assets_file_api(request: web.Request) -> web.Response:
+    root = _assets_root()
+    rel = str(request.query.get("path") or "").replace("\\", "/").lstrip("/")
+    target = os.path.abspath(os.path.join(root, rel))
+    if not _path_inside(root, target) or not os.path.isfile(target):
+        raise web.HTTPNotFound(text="Asset not found")
+    headers = {}
+    if str(request.query.get("download") or "").lower() in {"1", "true"}:
+        headers["Content-Disposition"] = f'attachment; filename="{os.path.basename(target)}"'
+    ext = os.path.splitext(target)[1].lower()
+    content_type = None
+    if ext == ".glb":
+        content_type = "model/gltf-binary"
+    elif ext == ".gltf":
+        content_type = "model/gltf+json"
+    elif ext == ".usdz":
+        content_type = "model/vnd.usdz+zip"
+    return web.FileResponse(target, headers=headers, content_type=content_type)
+
+
+async def assets_move_api(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    root = _assets_root()
+    rel = str(body.get("name") or body.get("relative_path") or "").replace("\\", "/").lstrip("/")
+    src = os.path.abspath(os.path.join(root, rel))
+    if not _path_inside(root, src) or not os.path.isfile(src):
+        return web.json_response({"success": False, "error": "Asset not found"}, status=404)
+    dest_folder = _safe_subfolder(body.get("dest_folder") or body.get("folder") or "")
+    dest_dir = os.path.abspath(os.path.join(root, dest_folder))
+    if not _path_inside(root, dest_dir):
+        return web.json_response({"success": False, "error": "Destination outside output folder"}, status=400)
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    dst = os.path.join(dest_dir, os.path.basename(src))
+    if os.path.abspath(dst) == src:
+        return web.json_response({"success": True, "message": "Already in that folder", "relative_path": rel})
+    if os.path.exists(dst):
+        return web.json_response({"success": False, "error": "A file with that name already exists in the destination"}, status=409)
+    import shutil
+    try:
+        shutil.move(src, dst)
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    new_rel = os.path.relpath(dst, root).replace("\\", "/")
+    return web.json_response({"success": True, "relative_path": new_rel, "dest_folder": dest_folder})
+
+
+async def assets_delete_api(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    root = _assets_root()
+    rel = str(body.get("name") or body.get("relative_path") or "").replace("\\", "/").lstrip("/")
+    target = os.path.abspath(os.path.join(root, rel))
+    if not _path_inside(root, target) or not os.path.isfile(target):
+        return web.json_response({"success": False, "error": "Asset not found"}, status=404)
+    try:
+        os.remove(target)
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    return web.json_response({"success": True, "removed": os.path.basename(target)})
+
+
 def _path_inside(root: str, target: str) -> bool:
     try:
         return os.path.commonpath([root, target]) == root
@@ -1264,6 +1440,10 @@ def register_gallery_routes() -> None:
     routes.post("/illustrious/gallery/mkdir")(mkdir_api)
     routes.get("/illustrious/gallery/favorites")(favorites_api)
     routes.post("/illustrious/gallery/favorites")(favorites_api)
+    routes.get("/illustrious/gallery/assets")(assets_api)
+    routes.get("/illustrious/gallery/assets/file")(assets_file_api)
+    routes.post("/illustrious/gallery/assets/move")(assets_move_api)
+    routes.post("/illustrious/gallery/assets/delete")(assets_delete_api)
     routes.get("/illustrious/gallery/downloads")(downloads_api)
     routes.post("/illustrious/gallery/downloads")(downloads_api)
     _sync_download_roots()

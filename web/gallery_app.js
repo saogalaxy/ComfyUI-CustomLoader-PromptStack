@@ -200,6 +200,9 @@ class GalleryApp {
     this.hideInstalled = Boolean(this.prefs.hideInstalled);
     this.hideEarlyAccess = Boolean(this.prefs.hideEarlyAccess);
     this.hideVideos = Boolean(this.prefs.hideVideos);
+    this.assetKind = this.prefs.assetKind || "";
+    this.assetFolder = this.prefs.assetFolder || "";
+    this.assets = []; this.assetFolders = []; this.assetKinds = {}; this.assetRoot = ""; this.assetViewer = false; this.assetExpandedFolders = {}; this.assetLoading = false;
     this.photoMedia = this.prefs.photoMedia || ""; // "" | "video" | "image"
     this.photoBlur = this.prefs.photoBlur === undefined ? true : Boolean(this.prefs.photoBlur);
     this.photoGroupVideos = Boolean(this.prefs.photoGroupVideos);
@@ -237,7 +240,7 @@ class GalleryApp {
     this.downloadRefreshQueued = false;
     this.completedDownloads = new Set();
     this.downloadBaselineReady = false;
-    this.selected = { model: null, local: null, photo: null, favorite: null };
+    this.selected = { model: null, local: null, photo: null, favorite: null, asset: null };
     this.versionIndex = 0;
     this.fileIndex = 0;
     this.timer = 0;
@@ -267,6 +270,7 @@ class GalleryApp {
       ["photos", "Photos", '<path d="M2 5h16v12H2zM5 2h10v3H5z"/><path d="m5 13 3-3 2 2 2-2 3 3"/>'],
       ["local", "Local", '<path d="M2 5h16v13H2zM2 5l3-3h5l2 3"/>'],
       ["favorites", "Favorites", '<path d="m10 2 2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9L7.6 7z"/>'],
+      ["assets", "Assets", '<path d="M3 5h5l2 2h7v11H3zM3 9h14"/>'],
       ["downloads", "Downloads", '<path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/>'],
     ]) {
       const btn = el("button", "ng-tab");
@@ -435,7 +439,7 @@ class GalleryApp {
   // ---------------------------------------------------------------- navigation
 
   setView(view) {
-    if (!["discover", "photos", "local", "favorites", "downloads", "settings"].includes(view)) return;
+    if (!["discover", "photos", "local", "favorites", "assets", "downloads", "settings"].includes(view)) return;
     // Per-view retained selection (fork parity)
     if (!this.viewSelected) this.viewSelected = {};
     if (view !== this.view) {
@@ -478,6 +482,8 @@ class GalleryApp {
       this.ensureLocalData(force);
     } else if (this.view === "favorites") {
       this.loadFavorites(force);
+    } else if (this.view === "assets") {
+      this.loadAssets(force);
     } else if (this.view === "downloads") {
       this.loadDownloads();
     } else if (this.view === "settings") {
@@ -640,6 +646,18 @@ class GalleryApp {
       }));
     } else if (this.view === "favorites") {
       addGroup("Folders", this.buildFavoriteFolders(), button("+ Folder", () => this.createFavoriteFolder(), "ng-link"));
+    } else if (this.view === "assets") {
+      const kind = this.assetKind || "";
+      const kinds = this.assetKinds || {};
+      const kindOpts = el("div", "ng-filter-options");
+      for (const [k, label] of [["", "All"], ["image", `Images (${kinds.image || 0})`], ["video", `Videos (${kinds.video || 0})`], ["3d", `3D (${kinds["3d"] || 0})`]]) {
+        kindOpts.appendChild(this.buildCheckbox(label, kind === k, (checked) => { if (checked) { this.assetKind = k; this.persist(); this.loadAssets(true); } }));
+      }
+      addGroup("Type", kindOpts);
+      addGroup("Folders", this.buildAssetFolderTree());
+      addGroup("Output folder", el("div", "ng-note", this.assetRoot || "ComfyUI output"));
+      const favAssets = (this.favoriteStore.items || []).filter((f) => f.asset_kind === "asset");
+      addGroup("Favorites", el("div", "ng-note", `${favAssets.length} favorited assets`));
     } else if (this.view === "downloads") {
       const active = this.downloadItems.filter((job) => ["queued", "downloading"].includes(job.status)).length;
       addGroup("Queue", el("div", "ng-note", `${active} active · ${this.downloadItems.length - active} finished`));
@@ -699,6 +717,7 @@ class GalleryApp {
     else if (this.view === "photos") this.renderPhotoGrid();
     else if (this.view === "local") this.renderLocalGrid();
     else if (this.view === "favorites") this.renderFavoriteGrid();
+    else if (this.view === "assets") this.renderAssetGrid();
     else if (this.view === "downloads") this.renderDownloads();
     else this.renderSettings();
     // restore scroll position after re-render
@@ -714,6 +733,11 @@ class GalleryApp {
     if (this.view === "photos") {
       if (this.selected.photo) this.detail.appendChild(this.renderPhotoDetail(this.selected.photo));
       else this.detail.appendChild(this.emptyDetail("Select a photo"));
+      return;
+    }
+    if (this.view === "assets") {
+      if (this.selected.asset) this.detail.appendChild(this.renderAssetDetail(this.selected.asset));
+      else this.detail.appendChild(this.emptyDetail("Select an asset"));
       return;
     }
     if (this.view === "favorites") {
@@ -1901,6 +1925,235 @@ class GalleryApp {
     return wrap;
   }
 
+  // ---------------------------------------------------------------- Assets
+  async loadAssets(force = false) {
+    if (this.assetLoading) return;
+    this.assetLoading = true;
+    this.setStatus("Loading output assets…");
+    try {
+      const params = new URLSearchParams({ kind: this.assetKind || "", folder: this.assetFolder || "", query: this.query.trim(), limit: "800" });
+      const data = await getJson(`/illustrious/gallery/assets?${params.toString()}`);
+      this.assets = data.items || [];
+      this.assetFolders = data.folders || [];
+      this.assetKinds = data.kinds || {};
+      this.assetRoot = data.root || "";
+      this.setStatus(`${this.assets.length} assets${data.total > this.assets.length ? ` of ${data.total}` : ""}`);
+    } catch (error) {
+      this.setStatus(`Could not load assets: ${error.message || error}`, true);
+    } finally {
+      this.assetLoading = false;
+      this.renderSidebar();
+      this.renderResults();
+    }
+  }
+
+  renderAssetGrid() {
+    if (this.assetLoading && !this.assets.length) { this.results.appendChild(this.skeletonGrid()); return; }
+    if (!this.assets.length) { this.results.appendChild(this.emptyState("No output assets yet. Generate something, or check the output folder.")); return; }
+    const grid = el("div", "ng-asset-grid");
+    for (const asset of this.assets) grid.appendChild(this.buildAssetCard(asset));
+    this.results.appendChild(grid);
+  }
+
+  buildAssetCard(asset) {
+    const card = el("article", "ng-asset-card");
+    if (this.selected.asset?.relative_path === asset.relative_path) card.classList.add("selected");
+    card.tabIndex = 0;
+    const art = el("div", "ng-asset-art");
+    art.appendChild(this.assetMedia(asset, false));
+    art.appendChild(el("span", `ng-badge ng-asset-kind is-${asset.kind}`, asset.kind === "3d" ? "3D" : asset.kind));
+    if (this.favoriteForAsset(asset)) art.appendChild(el("span", "ng-star on", "★"));
+    card.appendChild(art);
+    const body = el("div", "ng-card-body");
+    body.appendChild(el("div", "ng-card-title", asset.name));
+    body.appendChild(el("div", "ng-card-creator", asset.folder || "output root"));
+    const stats = el("div", "ng-card-stats");
+    if (asset.size) stats.appendChild(el("span", "ng-stat", sizeLabel(asset.size / 1024)));
+    body.appendChild(stats);
+    card.appendChild(body);
+    const select = () => { this.selected.asset = asset; this.renderResults(); this.renderDetail(); };
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } });
+    return card;
+  }
+
+  assetMedia(asset, controls) {
+    const kind = asset.kind;
+    if (kind === "3d") {
+      // GLB/3D viewer: use <model-viewer> if registered, else a placeholder + download.
+      if (window.customElements?.get?.("model-viewer")) {
+        const mv = document.createElement("model-viewer");
+        mv.setAttribute("src", asset.url);
+        mv.setAttribute("camera-controls", "");
+        mv.setAttribute("auto-rotate", "");
+        mv.style.width = "100%"; mv.style.height = "100%";
+        return mv;
+      }
+      const ph = el("div", "ng-asset-3d", `🧊 ${asset.ext || "3D"}`);
+      ph.title = "3D model — open/download; add a model-viewer build for inline 3D";
+      return ph;
+    }
+    if (kind === "video") {
+      const video = document.createElement("video");
+      video.src = asset.url;
+      video.muted = !controls;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      if (controls) video.controls = true; else video.addEventListener("mouseenter", () => video.play().catch(() => {})) , video.addEventListener("mouseleave", () => { video.pause(); video.currentTime = 0; });
+      return video;
+    }
+    const img = el("img");
+    img.loading = "lazy"; img.alt = ""; img.src = asset.url;
+    img.addEventListener("error", () => img.replaceWith(el("div", "ng-card-placeholder", "?")));
+    return img;
+  }
+
+  renderAssetDetail(asset) {
+    const wrap = el("div", "ng-detail-scroll");
+    const fav = this.favoriteForAsset(asset);
+    // Larger viewer mode toggle
+    const media = el("div", `ng-detail-media ng-asset-media${this.assetViewer ? " ng-asset-viewer-lg" : ""}`);
+    media.appendChild(this.assetMedia(asset, true));
+    if (asset.kind === "3d") {
+      const note = el("div", "ng-note", window.customElements?.get?.("model-viewer") ? "Drag to rotate · scroll to zoom" : "3D preview not embedded; download to view in a 3D app.");
+      media.appendChild(note);
+    }
+    wrap.appendChild(media);
+    const head = el("div", "ng-detail-head");
+    const heading = el("div");
+    heading.append(el("h2", "", asset.name), el("p", "", [asset.kind, asset.ext, asset.folder || "output root"].filter(Boolean).join(" · ")));
+    head.append(heading, button(fav ? "★ Favorited" : "☆ Favorite", () => this.toggleFavorite(this.favoriteItemForAsset(asset), Boolean(fav)), "ng-button"));
+    wrap.appendChild(head);
+    const facts = el("div", "ng-facts");
+    for (const text of [asset.kind === "3d" ? "3D model" : asset.kind, asset.size ? sizeLabel(asset.size / 1024) : "", asset.mtime ? new Date(Number(asset.mtime) * 1000).toLocaleString() : "", asset.relative_path].filter(Boolean)) facts.appendChild(el("span", "ng-fact", String(text)));
+    wrap.appendChild(facts);
+
+    const actions = el("div", "ng-download-box");
+    actions.append(
+      button(this.assetViewer ? "Smaller viewer" : "Larger viewer", () => { this.assetViewer = !this.assetViewer; this.renderDetail(); }, "ng-button"),
+      button("Download", () => { const a = document.createElement("a"); a.href = asset.download_url; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); }, "ng-button"),
+      button("Open", () => window.open(asset.url, "_blank", "noopener"), "ng-button"),
+    );
+    if (asset.prompt) actions.appendChild(button("Use prompt", () => this.useAssetPrompt(asset), "ng-primary"));
+    wrap.appendChild(actions);
+
+    if (asset.prompt) { const block = el("div", "ng-prompt-block"); block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", asset.prompt)); wrap.appendChild(block); }
+
+    // Move + delete
+    const manage = el("div", "ng-download-box");
+    manage.append(
+      button("Move to folder…", () => this.moveAsset(asset), "ng-button"),
+      button("Delete asset", async () => {
+        if (!window.confirm(`Delete ${asset.name} from your output folder?`)) return;
+        try { await postJson("/illustrious/gallery/assets/delete", { name: asset.relative_path }); this.selected.asset = null; await this.loadAssets(true); this.setStatus("Deleted asset"); }
+        catch (error) { this.setStatus(String(error?.message || error), true); }
+      }, "ng-danger"),
+    );
+    wrap.appendChild(manage);
+
+    // reuse resources for a new generation
+    const reuse = el("div", "ng-download-box");
+    reuse.appendChild(button("Reuse for new generation", () => this.reuseAsset(asset), "ng-button"));
+    wrap.appendChild(reuse);
+    return wrap;
+  }
+
+  moveAsset(asset) {
+    // Inline folder picker (no window.prompt; Electron-safe).
+    const wrap = el("div", "ng-move-panel");
+    const sub = el("input", "ng-input ng-mini-input");
+    sub.type = "text"; sub.placeholder = "destination folder (relative to output), blank = root"; sub.value = asset.folder || "";
+    const tree = this.buildAssetFolderTree();
+    const go = button("Move", async () => {
+      try {
+        const data = await postJson("/illustrious/gallery/assets/move", { name: asset.relative_path, dest_folder: sub.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") });
+        this.selected.asset = null; await this.loadAssets(true); this.setStatus(`Moved to ${data.dest_folder || "root"}`);
+      } catch (error) { this.setStatus(String(error?.message || error), true); }
+    }, "ng-primary");
+    wrap.append(el("label", "ng-field-label", "Move to folder"), tree, sub, go);
+    // replace the action button with an inline panel inside detail
+    const detail = this.detail;
+    const existing = detail?.querySelector(".ng-move-panel");
+    if (existing) { existing.replaceWith(wrap); } else { detail?.appendChild(wrap); }
+    wrap.hidden = false;
+  }
+
+  useAssetPrompt(asset) {
+    const api = window.__illPromptStackAPI;
+    const stacker = window.__illGalleryAPI;
+    // push prompt into a Prompt Stacker / combined node if present
+    if (typeof api?.pushStackEntry === "function") {
+      const node = stacker ? null : null;
+      const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousPromptStacker" || n?.type === "IllustriousCombinedStacker");
+      if (target) { api.pushStackEntry(target, { id: `asset-${asset.relative_path}`, name: asset.name, text: asset.prompt, on: true }); this.setStatus("Prompt added to stack"); return; }
+    }
+    navigator.clipboard?.writeText(asset.prompt).catch(() => {});
+    this.setStatus("Prompt copied (add an Illustrious Prompt Stacker node to add it directly)");
+  }
+
+  reuseAsset(asset) {
+    // reuse asset resources for a new generation: add prompt (if any) + open a fresh canvas node hint
+    if (asset.prompt) this.useAssetPrompt(asset);
+    this.setStatus(`Reusing ${asset.name}: prompt${asset.prompt ? " added" : " copied"}; reference the asset in your workflow.`);
+  }
+
+  favoriteItemForAsset(asset) {
+    return {
+      key: `asset:local:${asset.relative_path}`,
+      asset_kind: "asset",
+      source: "local",
+      name: asset.name,
+      creator: "",
+      base_model: "",
+      type: asset.kind,
+      preview_url: asset.kind === "image" ? asset.url : "",
+      local: { relative_path: asset.relative_path, root_kind: "asset", filename: asset.name },
+      asset,
+    };
+  }
+
+  favoriteForAsset(asset) {
+    return (this.favoriteStore.items || []).find((f) => f.asset_kind === "asset" && f.local?.relative_path === asset.relative_path);
+  }
+
+  // Collapsible folder tree for output assets (default collapsed).
+  buildAssetFolderTree() {
+    const host = el("div", "ng-folder-tree");
+    const folders = this.assetFolders || [];
+    const children = new Map();
+    for (const path of folders) {
+      const slash = path.lastIndexOf("/");
+      const parent = slash >= 0 ? path.slice(0, slash) : "";
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(path);
+    }
+    for (const list of children.values()) list.sort((a, b) => a.localeCompare(b));
+    const expanded = this.assetExpandedFolders || {};
+    const current = this.assetFolder || "";
+    const mk = (path, label, active) => {
+      const b = el("button", `ng-folder${active ? " active" : ""}`, label);
+      b.type = "button"; b.title = path || "(root)";
+      b.addEventListener("click", () => { this.assetFolder = path; this.persist(); this.loadAssets(true); });
+      return b;
+    };
+    const renderNode = (path, depth) => {
+      const kids = children.get(path) || [];
+      const hasChildren = kids.length > 0;
+      const isExpanded = expanded[path] === true;
+      const row = el("div", "ng-folder-row"); row.style.paddingLeft = `${8 + depth * 12}px`;
+      const caret = el("button", `ng-folder-caret${hasChildren ? "" : " leaf"}`, hasChildren ? (isExpanded ? "▾" : "▸") : "");
+      caret.type = "button"; caret.tabIndex = hasChildren ? 0 : -1;
+      caret.addEventListener("click", (event) => { event.stopPropagation(); if (!hasChildren) return; expanded[path] = !isExpanded; this.renderSidebar(); });
+      row.append(caret, mk(path, path.split("/").pop(), current === path));
+      host.appendChild(row);
+      if (hasChildren && isExpanded) for (const child of kids) renderNode(child, depth + 1);
+    };
+    host.appendChild(mk("", "(root)", !current));
+    for (const top of children.get("") || []) renderNode(top, 0);
+    return host;
+  }
+
   renderFavoriteDetail(item) {
     if (item.model && item.source === "remote") {
       const wrap = this.renderModelDetail(item.model);
@@ -2770,6 +3023,16 @@ function ensureStyle() {
     .ng-card-stats { display:flex; gap:5px; flex-wrap:wrap; margin-top:8px; }
     .ng-stat { padding:3px 5px; border:1px solid #394351; border-radius:5px; background:#202630; color:#c6d0dc; font-size:9px; }
     .ng-photo-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); align-content:start; gap:10px; }
+.ng-asset-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); align-content:start; gap:10px; padding:12px; }
+.ng-asset-card { border:1px solid #29313b; border-radius:8px; background:#101319; overflow:hidden; cursor:pointer; }
+.ng-asset-card.selected { border-color:#2f75d6; }
+.ng-asset-art { position:relative; aspect-ratio:1; background:#0c1015; }
+.ng-asset-art img, .ng-asset-art video { width:100%; height:100%; object-fit:cover; display:block; }
+.ng-asset-kind { position:absolute; top:6px; left:6px; background:#0b0e13cc; }
+.ng-asset-kind.is-3d { background:#3a2f6bcc; }
+.ng-asset-3d { width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#cfe0ff; font-size:12px; background:radial-gradient(circle,#2a3340,#12161c); }
+.ng-asset-media.ng-asset-viewer-lg { height:60vh !important; }
+.ng-asset-media.ng-asset-viewer-lg img, .ng-asset-media.ng-asset-viewer-lg video { object-fit:contain; }
     .ng-photo-card { position:relative; overflow:hidden; border:1px solid #394351; border-radius:8px; background:#1b2028; cursor:pointer; }
     .ng-photo-card.selected { outline:2px solid #66a8ff; }
     .ng-photo-art { position:relative; height:205px; background:#10151b; }
