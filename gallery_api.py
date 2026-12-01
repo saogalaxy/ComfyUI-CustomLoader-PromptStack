@@ -1213,7 +1213,9 @@ async def assets_file_api(request: web.Request) -> web.Response:
         content_type = "model/gltf+json"
     elif ext == ".usdz":
         content_type = "model/vnd.usdz+zip"
-    return web.FileResponse(target, headers=headers, content_type=content_type)
+    elif ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif"):
+        content_type = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif", "bmp": "image/bmp", "avif": "image/avif"}.get(ext.lstrip("."), "application/octet-stream")
+    return web.FileResponse(target, headers=headers)
 
 
 async def assets_move_api(request: web.Request) -> web.Response:
@@ -1267,7 +1269,9 @@ async def assets_delete_api(request: web.Request) -> web.Response:
 
 def _path_inside(root: str, target: str) -> bool:
     try:
-        return os.path.commonpath([root, target]) == root
+        root_norm = os.path.normcase(os.path.realpath(os.path.abspath(root)))
+        target_norm = os.path.normcase(os.path.realpath(os.path.abspath(target)))
+        return os.path.commonpath([root_norm, target_norm]) == root_norm
     except (ValueError, OSError):
         return False
 
