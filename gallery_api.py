@@ -896,6 +896,14 @@ async def downloads_api(request: web.Request) -> web.Response:
             candidate = os.path.abspath(os.path.expanduser(requested_root))
             if os.path.isdir(candidate):
                 root = candidate
+                # register chosen root so downloaded models appear in Local and
+                # can be deleted (delete checks registered model roots)
+                try:
+                    add_path = getattr(folder_paths, "add_model_folder_path", None)
+                    if callable(add_path):
+                        add_path(folder_kind, candidate, is_default=False)
+                except Exception:
+                    pass
         subfolder = _safe_subfolder(body.get("subfolder"))
         name = _safe_name(file_info.get("name") or f"{model.get('name') or 'civitai'}-{version_id}")
         directory = os.path.abspath(os.path.join(root, subfolder))
@@ -1003,11 +1011,17 @@ async def local_delete_api(request: web.Request) -> web.Response:
     if not path or not os.path.isfile(path):
         return web.json_response({"success": False, "error": "Model file not found"}, status=404)
     try:
-        roots = [os.path.abspath(p) for p in folder_paths.get_folder_paths(kind)]
+        roots = [os.path.normcase(os.path.realpath(os.path.abspath(p))) for p in folder_paths.get_folder_paths(kind)]
     except Exception:
         roots = []
     abspath = os.path.abspath(path)
-    inside = any(os.path.commonpath([root, abspath]) == root for root in roots if os.path.exists(root))
+    norm_target = os.path.normcase(os.path.realpath(abspath))
+    def _inside(root: str, target: str) -> bool:
+        try:
+            return os.path.commonpath([root, target]) == root
+        except (ValueError, OSError):
+            return False
+    inside = any(_inside(root, norm_target) for root in roots if os.path.exists(root))
     if roots and not inside:
         return web.json_response({"success": False, "error": "Refusing to delete outside a model folder"}, status=403)
     base = os.path.splitext(abspath)[0]
