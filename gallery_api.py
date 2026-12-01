@@ -755,7 +755,13 @@ def _slim_favorite_model(model: dict[str, Any]) -> dict[str, Any]:
 def _normalize_favorite_item(item: dict[str, Any], folders: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
-    asset_kind = "checkpoint" if str(item.get("asset_kind") or "").lower() in {"checkpoint", "checkpoints", "unet"} else "lora"
+    kind_value = str(item.get("asset_kind") or "").lower()
+    if kind_value == "asset":
+        asset_kind = "asset"  # output-asset favorites (images/videos/3D)
+    elif kind_value in {"checkpoint", "checkpoints", "unet"}:
+        asset_kind = "checkpoint"
+    else:
+        asset_kind = "lora"
     source = "local" if str(item.get("source") or "").lower() == "local" else "remote"
     model = _slim_favorite_model(item.get("model") if isinstance(item.get("model"), dict) else {})
     local = item.get("local") if isinstance(item.get("local"), dict) else {}
