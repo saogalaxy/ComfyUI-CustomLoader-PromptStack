@@ -1150,8 +1150,9 @@ class GalleryApp {
         for (const photo of list) grid.appendChild(this.buildPhotoCard(photo));
         this.results.appendChild(grid);
       };
-      renderGroup(images, `Photos (${images.length})`, "ng-photo-images");
+      // Videos at the top of the list when grouping (fork parity choice).
       renderGroup(videos, `Videos (${videos.length})`, "ng-photo-videos");
+      renderGroup(images, `Photos (${images.length})`, "ng-photo-images");
     } else {
       const grid = el("div", "ng-photo-grid");
       for (const photo of items) grid.appendChild(this.buildPhotoCard(photo));
