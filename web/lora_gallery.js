@@ -71,6 +71,7 @@ function ensureStyle() {
     .ill-launcher-prompt-row.off { opacity:.5; }
     .ill-launcher-prompt-body { display:flex; flex-direction:column; gap:3px; min-width:0; }
     .ill-launcher-prompt-body strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+.ill-launcher-prompt-name { width:100%; min-width:0; padding:1px 4px; font-size:10px; font-weight:600; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; }
     .ill-launcher-prompt-body textarea { width:100%; min-height:34px; padding:4px; resize:vertical; font-size:10px; }
     .ill-prompt-tree-row { display:flex; align-items:center; gap:4px; min-width:0; }
     .ill-prompt-tree-group { width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent !important; border-color:transparent !important; }
@@ -642,9 +643,6 @@ function renderLauncherPromptStack(node) {
   const ui = node.__illGallery;
   const host = ui?.launcherPromptStack;
   if (!host || !ui.combined) return;
-  // When the full prompt-stacker UI (edit + filter) is mounted on this combined
-  // node, hide the compact duplicate instead of rendering two stack editors.
-  if (node.__illPrompts) { host.hidden = true; host.replaceChildren(); return; }
   host.hidden = false;
   const prompts = Array.isArray(node.__illPromptStack) ? node.__illPromptStack : [];
   host.replaceChildren();
@@ -680,8 +678,17 @@ function renderLauncherPromptStack(node) {
     });
     const body = document.createElement("div");
     body.className = "ill-launcher-prompt-body";
-    const name = document.createElement("strong");
-    name.textContent = item.name || "prompt";
+    // Editable prompt name (fork parity: stacked prompts are editable).
+    const name = document.createElement("input");
+    name.type = "text";
+    name.className = "ill-launcher-prompt-name";
+    name.value = item.name || "prompt";
+    name.placeholder = "prompt name";
+    name.addEventListener("input", () => {
+      item.name = name.value;
+      commitCombinedPromptStack(node);
+      node.setDirtyCanvas?.(true, true);
+    });
     const text = document.createElement("textarea");
     text.value = item.text || "";
     text.addEventListener("input", () => {
@@ -1522,7 +1529,11 @@ function renderCompactPromptTree(node) {
     }
     return names.join(" / ");
   };
+  const api = window.__illPromptStackAPI;
+  const reload = async () => { await loadCompactPromptLibrary(node, true); };
   const addPrompt = (prompt, path = "") => {
+    const wrap = document.createElement("div");
+    wrap.className = "ill-prompt-tree-row ill-prompt-editable";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "ill-prompt-tree-prompt";
@@ -1541,7 +1552,11 @@ function renderCompactPromptTree(node) {
       if (ui.combined && added) renderLauncherPromptStack(node);
       ui.promptStatus.textContent = added ? `Added “${prompt.name}” to the Prompt Stacker` : "Could not add that prompt";
     });
-    ui.promptTree.appendChild(button);
+    const edit = actionButton("✎", () => openPromptEditor(node, wrap, prompt, reload));
+    edit.className = "ill-folder-expand";
+    edit.title = "Edit saved prompt";
+    wrap.append(button, edit);
+    ui.promptTree.appendChild(wrap);
   };
 
   if (query) {
@@ -1580,7 +1595,23 @@ function renderCompactPromptTree(node) {
       });
       select.className = "ill-prompt-tree-group";
       select.title = groupPath(group);
-      groupRow.append(expand, select);
+      // rename + delete group editing (fork parity)
+      const rename = actionButton("✎", async () => {
+        const name = window.prompt("Rename group", group.name);
+        if (name == null || !name.trim() || name.trim() === group.name) return;
+        await window.__illPromptStackAPI?.postAction?.({ action: "rename_group", id: group.id, name: name.trim() });
+        await reload();
+      });
+      rename.className = "ill-folder-expand";
+      rename.title = "Rename group";
+      const del = actionButton("×", async () => {
+        if (!window.confirm(`Delete group "${group.name}"? Its prompts move up one level.`)) return;
+        await window.__illPromptStackAPI?.postAction?.({ action: "delete_group", id: group.id });
+        await reload();
+      });
+      del.className = "ill-folder-expand";
+      del.title = "Delete group";
+      groupRow.append(expand, select, rename, del);
       ui.promptTree.appendChild(groupRow);
       if (ui.promptExpandedGroups[group.id]) {
         for (const prompt of promptsIn(group.id)) addPrompt(prompt, "");
@@ -1589,6 +1620,47 @@ function renderCompactPromptTree(node) {
     }
   };
   drawGroups("");
+}
+
+// Inline saved-prompt editor (name + text + tags + group), saving via the
+// shared prompt-library actions. `host` is replaced in place.
+function openPromptEditor(node, host, prompt, reload) {
+  const form = document.createElement("div");
+  form.className = "ill-prompt-edit-form";
+  const name = document.createElement("input");
+  name.type = "text";
+  name.value = prompt.name || "";
+  name.placeholder = "Name";
+  const text = document.createElement("textarea");
+  text.value = prompt.text || "";
+  text.placeholder = "Prompt text";
+  const tags = document.createElement("input");
+  tags.type = "text";
+  tags.value = Array.isArray(prompt.tags) ? prompt.tags.join(", ") : "";
+  tags.placeholder = "Tags, separated by commas";
+  const row = document.createElement("div");
+  row.className = "ill-row-save";
+  const save = actionButton("Save", async () => {
+    const tagList = tags.value.split(",").map((t) => t.trim()).filter(Boolean);
+    await window.__illPromptStackAPI?.postAction?.({
+      action: "update_prompt",
+      id: prompt.id,
+      name: name.value.trim() || prompt.name,
+      text: text.value.trim(),
+      group: prompt.group || "",
+      tags: tagList,
+    });
+    await reload();
+  });
+  const cancel = actionButton("Cancel", () => reload());
+  const del = actionButton("Delete", async () => {
+    if (!window.confirm(`Delete saved prompt "${prompt.name}"?`)) return;
+    await window.__illPromptStackAPI?.postAction?.({ action: "delete_prompt", id: prompt.id });
+    await reload();
+  });
+  row.append(save, cancel, del);
+  form.append(name, text, tags, row);
+  host.replaceChildren(form);
 }
 
 function toggleCompactPromptBrowser(node) {
@@ -1676,7 +1748,20 @@ function attachGallery(node) {
   const promptStatus = document.createElement("div");
   promptStatus.className = "ill-launcher-prompt-status";
   const promptRefresh = actionButton("Refresh", () => void loadCompactPromptLibrary(node, true));
-  promptBar.append(promptToggle, promptRefresh, promptStatus);
+  const promptNew = actionButton("New prompt", async () => {
+    const name = window.prompt("Saved prompt name");
+    if (name == null || !name.trim()) return;
+    const text = window.prompt("Prompt text", "") ?? "";
+    await window.__illPromptStackAPI?.postAction?.({ action: "add_prompt", name: name.trim(), text, group: "", tags: [] });
+    await loadCompactPromptLibrary(node, true);
+  });
+  const promptNewGroup = actionButton("New group", async () => {
+    const name = window.prompt("Group name");
+    if (name == null || !name.trim()) return;
+    await window.__illPromptStackAPI?.postAction?.({ action: "add_group", name: name.trim(), parent: "" });
+    await loadCompactPromptLibrary(node, true);
+  });
+  promptBar.append(promptToggle, promptRefresh, promptNew, promptNewGroup, promptStatus);
   const promptPanel = document.createElement("div");
   promptPanel.className = "ill-launcher-prompt-panel";
   promptPanel.hidden = true;
