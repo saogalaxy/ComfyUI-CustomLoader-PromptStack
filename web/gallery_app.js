@@ -1852,6 +1852,22 @@ class GalleryApp {
         this.setStatus("Deleted local model");
       } catch (error) { this.setStatus(String(error?.message || error), true); }
     }, "ng-danger"));
+    // Move local model to another folder (fork parity)
+    links.append(button("Move to folder…", async () => {
+      const currentFolder = String(item.folder || "").replace(/\\/g, "/");
+      const dest = window.prompt(`Move "${item.name}" to folder.\nRelative to the model root, or an absolute path.\nBlank = root.`, currentFolder);
+      if (dest == null) return;
+      let destFolder = dest.trim().replace(/\\/g, "/");
+      let destRoot = "";
+      // absolute path -> destination root, no subfolder
+      if (/^([a-zA-Z]:[\\/]|\/|~)/.test(dest.trim())) { destRoot = dest.trim(); destFolder = ""; }
+      try {
+        const data = await postJson("/illustrious/gallery/local/move", { kind, name: item.name, dest_folder: destFolder, ...(destRoot ? { dest_root: destRoot, target_root: destRoot } : {}) });
+        this.selected.local = null;
+        await this.loadLocal(true);
+        this.setStatus(`Moved to ${data.dest_dir || data.dest_folder || "folder"}`);
+      } catch (error) { this.setStatus(String(error?.message || error), true); }
+    }, "ng-button"));
     wrap.appendChild(links);
     if (kind === "loras") {
       const inStack = this.stackForNode().some((entry) => String(entry.name).toLowerCase() === String(item.name).toLowerCase());

@@ -1083,6 +1083,119 @@ async def mkdir_api(request: web.Request) -> web.Response:
     return web.json_response({"success": True, "path": directory, "relative_path": rel, "kind": kind, "root": os.path.abspath(root)})
 
 
+def _path_inside(root: str, target: str) -> bool:
+    try:
+        return os.path.commonpath([root, target]) == root
+    except (ValueError, OSError):
+        return False
+
+
+async def local_move_api(request: web.Request) -> web.Response:
+    """Move a local model file (+ sidecars/previews) to another folder."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or request.query.get("kind") or "loras"))
+    name = str(body.get("name") or request.query.get("name") or "")
+    if not name:
+        return web.json_response({"success": False, "error": "Missing model name"}, status=400)
+    try:
+        src = resolve_model_path(kind, name)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=400)
+    if not src or not os.path.isfile(src):
+        return web.json_response({"success": False, "error": "Model file not found"}, status=404)
+    src = os.path.abspath(src)
+    # known roots (registered model folders + configured download dirs)
+    try:
+        known_roots = [os.path.normcase(os.path.realpath(os.path.abspath(p))) for p in folder_paths.get_folder_paths(kind)]
+    except Exception:
+        known_roots = []
+    src_norm = os.path.normcase(os.path.realpath(src))
+    src_root = next((r for r in known_roots if _path_inside(r, src_norm)), os.path.dirname(src))
+    # chosen destination root (existing dir) or the model's current root
+    dest_root_req = str(body.get("dest_root") or body.get("target_root") or body.get("root") or "").strip()
+    if dest_root_req:
+        candidate = os.path.abspath(os.path.expanduser(dest_root_req))
+        if not os.path.isdir(candidate):
+            return web.json_response({"success": False, "error": "Destination root is not a directory"}, status=400)
+        dest_root = candidate
+    else:
+        dest_root = src_root
+    dest_root_norm = os.path.normcase(os.path.realpath(os.path.abspath(dest_root)))
+    dest_folder = _safe_subfolder(body.get("dest_folder") or body.get("subfolder") or body.get("folder") or "")
+    dest_dir = os.path.abspath(os.path.join(dest_root, dest_folder))
+    if not _path_inside(os.path.abspath(dest_root), dest_dir):
+        return web.json_response({"success": False, "error": "Destination must remain inside the model root"}, status=400)
+    # safe: must move into a known model root (or a chosen existing dir we allow + register)
+    if known_roots and not any(_path_inside(r, os.path.normcase(os.path.realpath(dest_dir))) for r in known_roots + [dest_root_norm]):
+        return web.json_response({"success": False, "error": "Destination is outside registered model folders"}, status=403)
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    dst = os.path.join(dest_dir, os.path.basename(src))
+    if os.path.normcase(os.path.realpath(dst)) == src_norm:
+        return web.json_response({"success": True, "moved": [], "message": "Already in that folder", "kind": kind, "name": name, "relative_path": name})
+    if os.path.exists(dst):
+        return web.json_response({"success": False, "error": "A file with that name already exists in the destination"}, status=409)
+    base = os.path.splitext(src)[0]
+    moved = []
+    import shutil
+    try:
+        shutil.move(src, dst)
+        moved.append(os.path.basename(src))
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    # move matching sidecars + previews
+    sidecar_suffixes = (".civitai.info", ".api_info.json", ".cm-info.json", ".json", ".txt",
+                        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
+                        ".preview.jpg", ".preview.jpeg", ".preview.png", ".preview.webp",
+                        ".preview.gif", ".preview.bmp")
+    for suffix in sidecar_suffixes:
+        candidate = base + suffix
+        if not os.path.isfile(candidate):
+            continue
+        target_sidecar = os.path.join(dest_dir, os.path.basename(candidate))
+        try:
+            shutil.move(candidate, target_sidecar)
+            moved.append(os.path.basename(candidate))
+        except OSError:
+            pass
+    # numbered gallery stem_0.jpg etc
+    stem = os.path.splitext(os.path.basename(src))[0]
+    parent = os.path.dirname(base)
+    for i in range(0, 8):
+        for ext in (".jpg", ".jpeg", ".png", ".webp"):
+            candidate = os.path.join(parent, f"{stem}_{i}{ext}")
+            if os.path.isfile(candidate):
+                try:
+                    shutil.move(candidate, os.path.join(dest_dir, os.path.basename(candidate)))
+                    moved.append(os.path.basename(candidate))
+                except OSError:
+                    pass
+    # register dest root so it appears in Local + can be deleted/moved
+    try:
+        add_path = getattr(folder_paths, "add_model_folder_path", None)
+        if callable(add_path) and dest_root_norm not in known_roots:
+            add_path(kind, os.path.abspath(dest_root), is_default=False)
+    except Exception:
+        pass
+    try:
+        folder_paths.get_filename_list(kind)
+    except Exception:
+        pass
+    # relative path of new location within its root
+    rel_base = src_root if os.path.normcase(os.path.realpath(os.path.abspath(dest_root))) == os.path.normcase(os.path.realpath(os.path.abspath(src_root))) else dest_root_norm
+    try:
+        new_name = os.path.relpath(dst, os.path.abspath(dest_root)).replace("\\", "/")
+    except Exception:
+        new_name = os.path.basename(dst)
+    return web.json_response({"success": True, "moved": moved, "kind": kind, "name": new_name,
+                              "dest_dir": dest_dir, "dest_folder": dest_folder, "relative_path": new_name})
+
+
 async def local_delete_api(request: web.Request) -> web.Response:
     """Delete a local model file (and its sidecars) after safety checks."""
     try:
@@ -1147,6 +1260,7 @@ def register_gallery_routes() -> None:
     routes.get("/illustrious/gallery/images")(images_api)
     routes.get("/illustrious/gallery/local")(local_api)
     routes.post("/illustrious/gallery/local/delete")(local_delete_api)
+    routes.post("/illustrious/gallery/local/move")(local_move_api)
     routes.post("/illustrious/gallery/mkdir")(mkdir_api)
     routes.get("/illustrious/gallery/favorites")(favorites_api)
     routes.post("/illustrious/gallery/favorites")(favorites_api)
