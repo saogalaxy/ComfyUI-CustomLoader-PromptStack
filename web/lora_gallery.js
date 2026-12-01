@@ -124,6 +124,22 @@ function ensureStyle() {
     .ill-local-meta { padding:0 7px 4px; color:#9aa2ad; font-size:9px; }
     .ill-local-tags { display:flex; flex-wrap:wrap; gap:3px; padding:0 7px 7px; }
     .ill-local-tags span { padding:2px 5px; border-radius:9px; background:#202c38; color:#b8d7f5; font-size:9px; line-height:1.2; }
+    .ill-sidebar-note { padding:7px; color:#9aa2ad; font-size:11px; line-height:1.4; }
+    .ill-download-toolbar { display:flex; justify-content:flex-end; padding:2px 4px 8px; }
+    .ill-download-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(90px,180px) auto; align-items:center; gap:10px; padding:10px; border:1px solid #343b45; border-radius:8px; background:#1b1f26; }
+    .ill-download-info { display:flex; flex-direction:column; gap:3px; min-width:0; }
+    .ill-download-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ill-download-info span, .ill-download-info small { color:#9aa2ad; font-size:10px; overflow-wrap:anywhere; }
+    .ill-download-row progress { width:100%; accent-color:#2f75d6; }
+    .ill-download-state { padding:4px 7px; border-radius:5px; background:#27313d; color:#d5deeb; font-size:10px; text-transform:capitalize; }
+    .ill-download-state.is-failed { color:#ff9e9e; }
+    .ill-download-state.is-completed { color:#75e0b0; }
+    .ill-gallery-settings { display:flex; flex-direction:column; gap:8px; width:min(620px,100%); padding:12px; }
+    .ill-gallery-settings h3 { margin:5px 0; color:#d8e0ea; }
+    .ill-gallery-settings label { color:#aab5c3; font-size:11px; }
+    .ill-gallery-settings input:not([type="checkbox"]) { width:100%; padding:7px; }
+    .ill-gallery-check { display:flex; align-items:center; gap:7px; }
+    .ill-gallery-settings-status { color:#9c9; font-size:11px; }
     .ill-remote-card { min-width:0; }
     .ill-remote-meta { padding:0 7px 7px; color:#9aa2ad; font-size:10px; }
     .ill-remote-actions { display:flex; gap:5px; margin-top:auto; padding:0 7px 7px; }
@@ -763,13 +779,19 @@ async function saveRowPreset(node, item, action, preset, trigger, presetName, st
 
 function setGalleryMode(node, mode) {
   const ui = node.__illGallery;
-  ui.mode = mode === "discover" ? "discover" : "local";
+  window.clearTimeout(ui.downloadTimer);
+  ui.mode = ["discover", "downloads", "settings"].includes(mode) ? mode : "local";
   ui.search.value = ui.mode === "discover" ? ui.discoverQuery : ui.query;
-  ui.search.placeholder = ui.mode === "discover" ? "Search Civitai LoRAs" : "Filter local LoRAs";
+  ui.search.placeholder = ui.mode === "discover" ? "Search Civitai models" : "Filter local models";
+  ui.search.hidden = ui.mode === "downloads" || ui.mode === "settings";
   ui.sort.hidden = ui.mode !== "discover";
   ui.localMode.classList.toggle("ill-mode-active", ui.mode === "local");
   ui.discoverMode.classList.toggle("ill-mode-active", ui.mode === "discover");
+  ui.downloadMode.classList.toggle("ill-mode-active", ui.mode === "downloads");
+  ui.settingsMode.classList.toggle("ill-mode-active", ui.mode === "settings");
   if (ui.mode === "discover") void loadDiscover(node, true);
+  else if (ui.mode === "downloads") void loadDownloads(node);
+  else if (ui.mode === "settings") void loadGallerySettings(node);
   else renderGrid(node);
 }
 
@@ -819,6 +841,16 @@ function renderBrowserSidebar(node) {
     title.textContent = text;
     ui.sidebar.appendChild(title);
   };
+  if (ui.mode === "downloads" || ui.mode === "settings") {
+    addGroupTitle(ui.mode === "downloads" ? "Download history" : "Gallery settings");
+    const note = document.createElement("div");
+    note.className = "ill-sidebar-note";
+    note.textContent = ui.mode === "downloads"
+      ? "This history is stored locally by Node Gallery."
+      : "Civitai key and download folders are stored in your ComfyUI user folder.";
+    ui.sidebar.appendChild(note);
+    return;
+  }
   if (ui.mode === "discover") {
     const baseModels = [...new Set(ui.discoverItems.map((model) => model.modelVersions?.[0]?.baseModel).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
@@ -1013,7 +1045,7 @@ function renderDiscoverGrid(node) {
   if (!ui.discoverItems.length && !ui.discoverLoading) {
     const empty = document.createElement("div");
     empty.className = "ill-stack-empty";
-    empty.textContent = ui.discoverError || "Search Civitai LoRAs. CivitaiManager must be installed and running.";
+    empty.textContent = ui.discoverError || "Search Civitai LoRAs. Add an API key in Settings if results are restricted.";
     cards.appendChild(empty);
   }
   ui.grid.appendChild(cards);
@@ -1043,11 +1075,11 @@ async function loadDiscover(node, reset = true) {
     sort: ui.discoverSort || "Highest Rated",
     limit: "40",
   });
-  if (ui.discoverBaseModel) params.set("base_model", ui.discoverBaseModel);
+  if (ui.discoverBaseModel) params.set("baseModels", ui.discoverBaseModel);
   if (ui.discoverTag) params.set("tag", ui.discoverTag);
   if (!reset && ui.discoverCursor) params.set("cursor", ui.discoverCursor);
   try {
-    const response = await api.fetchApi(`/civitai-manager/api/search?${params.toString()}`);
+    const response = await api.fetchApi(`/illustrious/gallery/search?${params.toString()}`);
     const data = await response.json();
     if (!response.ok || data?.error) throw new Error(data?.error || `Search failed (${response.status})`);
     const seen = new Set(ui.discoverItems.map((item) => String(item.id)));
@@ -1066,6 +1098,185 @@ async function loadDiscover(node, reset = true) {
   }
 }
 
+async function loadDownloads(node) {
+  const ui = node.__illGallery;
+  if (ui.downloadsLoading) return;
+  ui.downloadsLoading = true;
+  window.clearTimeout(ui.downloadTimer);
+  ui.grid.replaceChildren();
+  ui.crumbs.style.display = "none";
+  renderBrowserSidebar(node);
+  ui.status.textContent = "Loading download history…";
+  try {
+    const response = await api.fetchApi("/illustrious/gallery/downloads");
+    const data = await response.json();
+    if (!response.ok || data?.success === false) throw new Error(data?.error || `Request failed (${response.status})`);
+    ui.downloadItems = Array.isArray(data.items) ? data.items : [];
+    renderDownloadHistory(node);
+    const active = ui.downloadItems.some((job) => ["queued", "downloading"].includes(job.status));
+    if (active && ui.overlay && ui.mode === "downloads") {
+      ui.downloadTimer = window.setTimeout(() => {
+        void loadDownloads(node);
+      }, 2500);
+    }
+  } catch (error) {
+    ui.status.textContent = `Could not load downloads: ${String(error?.message || error)}`;
+  } finally {
+    ui.downloadsLoading = false;
+  }
+}
+
+function renderDownloadHistory(node) {
+  const ui = node.__illGallery;
+  ui.grid.replaceChildren();
+  renderBrowserSidebar(node);
+  const jobs = [...(ui.downloadItems || [])].sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+  const active = jobs.filter((job) => ["queued", "downloading"].includes(job.status)).length;
+  ui.status.textContent = `${active} active · ${jobs.length - active} finished`;
+  const toolbar = document.createElement("div");
+  toolbar.className = "ill-download-toolbar";
+  const clear = actionButton("Clear finished", async () => {
+    await postGalleryDownloadAction({ action: "clear_finished" }, node);
+  });
+  toolbar.append(clear);
+  ui.grid.appendChild(toolbar);
+  if (!jobs.length) {
+    const empty = document.createElement("div");
+    empty.className = "ill-stack-empty";
+    empty.textContent = "Downloads queued from Civitai Discover will appear here.";
+    ui.grid.appendChild(empty);
+    return;
+  }
+  for (const job of jobs) {
+    const row = document.createElement("div");
+    row.className = "ill-download-row";
+    const info = document.createElement("div");
+    info.className = "ill-download-info";
+    const title = document.createElement("strong");
+    title.textContent = job.model_name || job.filename || "Civitai download";
+    const detail = document.createElement("span");
+    detail.textContent = [job.version_name, job.status, job.error].filter(Boolean).join(" · ");
+    const location = document.createElement("small");
+    location.textContent = job.target_path || "";
+    info.append(title, detail, location);
+    row.appendChild(info);
+    if (["queued", "downloading"].includes(job.status)) {
+      const progress = document.createElement("progress");
+      progress.max = Number(job.total || 0) || 1;
+      progress.value = Number(job.progress || 0);
+      row.appendChild(progress);
+      const cancel = actionButton("Cancel", () => postGalleryDownloadAction({ action: "cancel", id: job.id }, node));
+      row.appendChild(cancel);
+    } else {
+      const stateLabel = document.createElement("span");
+      stateLabel.className = `ill-download-state is-${job.status}`;
+      stateLabel.textContent = job.status;
+      row.appendChild(stateLabel);
+    }
+    ui.grid.appendChild(row);
+  }
+}
+
+async function postGalleryDownloadAction(body, node) {
+  const ui = node.__illGallery;
+  try {
+    const response = await api.fetchApi("/illustrious/gallery/downloads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok || data?.success === false) throw new Error(data?.error || `Request failed (${response.status})`);
+    await loadDownloads(node);
+  } catch (error) {
+    ui.status.textContent = String(error?.message || error);
+  }
+}
+
+async function loadGallerySettings(node) {
+  const ui = node.__illGallery;
+  ui.grid.replaceChildren();
+  ui.crumbs.style.display = "none";
+  renderBrowserSidebar(node);
+  ui.status.textContent = "Loading settings…";
+  try {
+    const response = await api.fetchApi("/illustrious/gallery/settings");
+    const config = await response.json();
+    if (!response.ok) throw new Error(config?.error || `Request failed (${response.status})`);
+    ui.settings = config;
+    renderGallerySettings(node);
+  } catch (error) {
+    ui.status.textContent = `Could not load settings: ${String(error?.message || error)}`;
+  }
+}
+
+function renderGallerySettings(node) {
+  const ui = node.__illGallery;
+  ui.grid.replaceChildren();
+  renderBrowserSidebar(node);
+  ui.status.textContent = "Gallery settings";
+  const form = document.createElement("div");
+  form.className = "ill-gallery-settings";
+  const heading = document.createElement("h3");
+  heading.textContent = "Civitai connection";
+  const keyLabel = document.createElement("label");
+  keyLabel.textContent = "Civitai API key";
+  const key = document.createElement("input");
+  key.type = "password";
+  key.placeholder = ui.settings?.api_key_set ? "Saved key — leave blank to keep it" : "Optional; needed for restricted downloads";
+  const clearKeyLabel = document.createElement("label");
+  clearKeyLabel.className = "ill-gallery-check";
+  const clearKey = document.createElement("input");
+  clearKey.type = "checkbox";
+  clearKeyLabel.append(clearKey, document.createTextNode(" Clear saved key"));
+  const nsfwLabel = document.createElement("label");
+  nsfwLabel.className = "ill-gallery-check";
+  const nsfw = document.createElement("input");
+  nsfw.type = "checkbox";
+  nsfw.checked = Boolean(ui.settings?.allow_nsfw);
+  nsfwLabel.append(nsfw, document.createTextNode(" Allow NSFW results"));
+  const foldersHeading = document.createElement("h3");
+  foldersHeading.textContent = "Download locations";
+  const loraLabel = document.createElement("label");
+  loraLabel.textContent = "LoRAs";
+  const loraDir = document.createElement("input");
+  loraDir.value = ui.settings?.download_dirs?.loras || "";
+  loraDir.placeholder = ui.settings?.roots?.loras || "ComfyUI default LoRA folder";
+  const checkpointLabel = document.createElement("label");
+  checkpointLabel.textContent = "Checkpoints";
+  const checkpointDir = document.createElement("input");
+  checkpointDir.value = ui.settings?.download_dirs?.checkpoints || "";
+  checkpointDir.placeholder = ui.settings?.roots?.checkpoints || "ComfyUI default checkpoint folder";
+  const status = document.createElement("div");
+  status.className = "ill-gallery-settings-status";
+  const save = actionButton("Save settings", async () => {
+    status.textContent = "Saving…";
+    try {
+      const payload = {
+        allow_nsfw: nsfw.checked,
+        clear_api_key: clearKey.checked,
+        download_dirs: { loras: loraDir.value.trim(), checkpoints: checkpointDir.value.trim() },
+      };
+      if (key.value.trim()) payload.civitai_api_key = key.value.trim();
+      const response = await api.fetchApi("/illustrious/gallery/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok || data?.success === false) throw new Error(data?.error || `Request failed (${response.status})`);
+      ui.settings = data;
+      key.value = "";
+      clearKey.checked = false;
+      status.textContent = "Settings saved";
+    } catch (error) {
+      status.textContent = String(error?.message || error);
+    }
+  });
+  form.append(heading, keyLabel, key, clearKeyLabel, nsfwLabel, foldersHeading, loraLabel, loraDir, checkpointLabel, checkpointDir, save, status);
+  ui.grid.appendChild(form);
+}
+
 async function queueCivitaiLora(node, model, addToStack) {
   const ui = node.__illGallery;
   const version = (model.modelVersions || [])[0] || {};
@@ -1075,29 +1286,25 @@ async function queueCivitaiLora(node, model, addToStack) {
     ui.status.textContent = "No downloadable model file in this version";
     return;
   }
-  ui.status.textContent = `Resolving download path for ${model.name || "LoRA"}…`;
+  ui.status.textContent = `Queueing ${model.name || "LoRA"}…`;
   try {
-    const resolvedResponse = await api.fetchApi("/civitai-manager/api/resolve-path", {
+    const downloadResponse = await api.fetchApi("/illustrious/gallery/downloads", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "lora", model, version, file, overrides: {} }),
-    });
-    const resolvedData = await resolvedResponse.json();
-    if (!resolvedResponse.ok || resolvedData?.success === false) {
-      throw new Error(resolvedData?.error || `Path resolution failed (${resolvedResponse.status})`);
-    }
-    const resolution = resolvedData.resolution || {};
-    const downloadResponse = await api.fetchApi("/civitai-manager/api/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "lora", model, version, file, overrides: {} }),
+      body: JSON.stringify({
+        kind: "loras",
+        model,
+        version,
+        file,
+        subfolder: ui.downloadSubfolder || "",
+      }),
     });
     const downloadData = await downloadResponse.json();
     if (!downloadResponse.ok || downloadData?.success === false) {
       throw new Error(downloadData?.error || `Download queue failed (${downloadResponse.status})`);
     }
     if (addToStack) {
-      const localName = String(resolution.relative_path || resolution.filename || file.name || "");
+      const localName = String(downloadData.relative_path || file.name || "");
       if (!localName) throw new Error("Download queued, but no local model path was returned");
       const stack = node.__illStack || (node.__illStack = []);
       if (!stack.some((item) => item.name.toLowerCase() === localName.toLowerCase())) {
@@ -1305,6 +1512,7 @@ function toggleCompactPromptBrowser(node) {
 function closeGalleryOverlay(node) {
   const ui = node?.__illGallery;
   if (!ui?.overlay) return;
+  window.clearTimeout(ui.downloadTimer);
   document.removeEventListener("keydown", ui.onKeyDown, true);
   ui.hiddenHost.appendChild(ui.root);
   ui.overlay.remove();
@@ -1345,6 +1553,8 @@ function openGalleryOverlay(node) {
   ui.overlay = overlay;
   ui.root.style.display = "flex";
   if (ui.mode === "discover" && !ui.discoverItems.length) void loadDiscover(node, true);
+  else if (ui.mode === "downloads") void loadDownloads(node);
+  else if (ui.mode === "settings") void loadGallerySettings(node);
   else renderGrid(node);
 }
 
@@ -1400,6 +1610,8 @@ function attachGallery(node) {
   bar.className = "ill-gal-bar";
   const localMode = actionButton("Local", () => setGalleryMode(node, "local"));
   const discoverMode = actionButton("Civitai", () => setGalleryMode(node, "discover"));
+  const downloadMode = actionButton("Downloads", () => setGalleryMode(node, "downloads"));
+  const settingsMode = actionButton("Settings", () => setGalleryMode(node, "settings"));
   const search = document.createElement("input");
   search.className = "ill-gal-search";
   search.type = "search";
@@ -1415,6 +1627,8 @@ function attachGallery(node) {
   }
   const refresh = actionButton("Refresh", () => {
     if (ui.mode === "discover") void loadDiscover(node, true);
+    else if (ui.mode === "downloads") void loadDownloads(node);
+    else if (ui.mode === "settings") void loadGallerySettings(node);
     else {
       ui.status.textContent = "Refreshing…";
       loadCatalog(true)
@@ -1434,7 +1648,7 @@ function attachGallery(node) {
     const status = document.createElement("div");
   status.className = "ill-gal-status";
   status.textContent = "Loading LoRAs…";
-  bar.append(localMode, discoverMode, search, sort, refresh, toggle, status);
+  bar.append(localMode, discoverMode, downloadMode, settingsMode, search, sort, refresh, toggle, status);
 
   const stackHead = document.createElement("div");
   stackHead.className = "ill-stack-head";
@@ -1483,6 +1697,8 @@ function attachGallery(node) {
     overlay: null,
     localMode,
     discoverMode,
+    downloadMode,
+    settingsMode,
     search,
     sort,
     status,
@@ -1501,6 +1717,11 @@ function attachGallery(node) {
     discoverLoading: false,
     discoverError: "",
     discoverSort: "Highest Rated",
+    downloadItems: [],
+    downloadSubfolder: "",
+    downloadsLoading: false,
+    downloadTimer: 0,
+    settings: null,
     open: true,
   };
   node.__illGallery = ui;

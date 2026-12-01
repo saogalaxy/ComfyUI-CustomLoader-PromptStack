@@ -2,11 +2,13 @@
 
 Custom model loaders that show **preview image + activation/prompt info right on the node**, plus a prompt stacker node. Built around Illustrious-style sidecars, but loads **any model** ComfyUI supports.
 
+The Gallery browser is an independent implementation using Civitai's public API and ComfyUI's model folders; it does not embed or require CivitaiManager source code. Civitai does not expose a personal download-history endpoint, so the **Downloads** view tracks jobs queued by this package locally.
+
 ## Nodes (`illustrious` category)
 
 - **Illustrious Checkpoint Loader** — loads a checkpoint, with `preview` (IMAGE) and `info` (STRING) outputs from the sidecar files.
 - **Illustrious LoRA Loader** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
-- **Illustrious LoRA Gallery** — the compact node shows the live LoRA stack and a collapsible saved-prompt tree; the **Prompt Builder** tree adds a selected prompt to the Prompt Stacker node on the canvas. Its launcher also opens a full overlay-style browser. Switch between a local folder/tag browser and Civitai Discover. Click a local preview to stack that LoRA; search Civitai and queue downloads from the same overlay. Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text; `activation` joins the stack.
+- **Illustrious LoRA Gallery** — the compact node shows the live LoRA stack and a collapsible saved-prompt tree; the **Prompt Builder** tree adds a selected prompt to the Prompt Stacker node on the canvas. Its launcher opens a full overlay browser with local folders, base-model/tag filters, Civitai Discover, and a local **Downloads** queue/history. Click a local preview to stack that LoRA; search Civitai and queue downloads from the same overlay. Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text; `activation` joins the stack.
 - **Illustrious Combined Stack Builder** — one node with both the LoRA stack and saved prompt stack in its compact view. Its Local/Civitai overlay manages LoRAs; the inline prompt tree adds saved prompts to the same node. Outputs model, clip, activation, info, and the combined prompt string. Existing Gallery and Prompt Stacker nodes remain available separately.
 - **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). The `prompt` output joins the stack with your chosen separator. The library is saved in ComfyUI's user folder.
 - **Illustrious Model Info** — read a checkpoint/LoRA preview + activation + info text without loading weights.
@@ -19,7 +21,7 @@ Custom model loaders that show **preview image + activation/prompt info right on
 
 Any model works; models with sidecars show previews and trigger info, models without just load normally.
 
-The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. **Open in CivitaiManager** jumps to the matching local LoRA in the Manager Library when CivitaiManager is installed. Civitai Discover uses CivitaiManager's local search/download API, so install both extensions to enable online search and downloads.
+The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. **Open in CivitaiManager** jumps to the matching local LoRA in the Manager Library when CivitaiManager happens to be installed; it is purely optional. Civitai Discover, downloads, history, and settings use this package's own backend, so CivitaiManager is not required.
 
 ## Example workflow
 
