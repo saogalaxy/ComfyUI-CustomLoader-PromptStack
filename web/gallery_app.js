@@ -183,6 +183,7 @@ class GalleryApp {
     this.hideInstalled = Boolean(this.prefs.hideInstalled);
     this.hideEarlyAccess = Boolean(this.prefs.hideEarlyAccess);
     this.hideVideos = Boolean(this.prefs.hideVideos);
+    this.photoMedia = this.prefs.photoMedia || ""; // "" | "video" | "image"
     this.photoBlur = this.prefs.photoBlur === undefined ? true : Boolean(this.prefs.photoBlur);
     this.photoGroupVideos = Boolean(this.prefs.photoGroupVideos);
     this.baseModel = this.prefs.baseModel || "";
@@ -354,6 +355,8 @@ class GalleryApp {
     document.body.appendChild(this.root);
     this.root.hidden = false;
     document.addEventListener("keydown", this.onKey, true);
+    // Infinite scroll: auto-load next page when reaching the bottom.
+    this.results.addEventListener("scroll", () => this.maybeAutoLoad());
     this.ensureSettings().then(() => {
       this.render();
       this.loadView(true);
@@ -383,6 +386,7 @@ class GalleryApp {
       hideInstalled: this.hideInstalled,
       hideEarlyAccess: this.hideEarlyAccess,
       hideVideos: this.hideVideos,
+      photoMedia: this.photoMedia,
       photoBlur: this.photoBlur,
       photoGroupVideos: this.photoGroupVideos,
       baseModel: this.baseModel,
@@ -581,6 +585,11 @@ class GalleryApp {
           this.renderResults();
         }),
       );
+      options.appendChild(this.buildSelect([["", "All media"], ["video", "Videos only"], ["image", "Photos only"]], this.photoMedia, (value) => {
+        this.photoMedia = value;
+        this.persist();
+        if (this.view === "photos") this.loadPhotos(true); else this.renderResults();
+      }));
       addGroup("Media", options);
       const muted = el("div", "ng-muted-list");
       if (!this.mutedCreators.length) {
@@ -650,6 +659,17 @@ class GalleryApp {
       if (name) add(`Folder: ${name}`, () => { this.favoriteFolder = ""; this.persist(); this.render(); });
     }
     this.chips.hidden = !this.chips.childElementCount;
+  }
+
+  maybeAutoLoad() {
+    const el = this.results;
+    if (!el) return;
+    if (el.scrollTop + el.clientHeight < el.scrollHeight - 240) return;
+    if (this.view === "photos") {
+      if (this.photoCursor && !this.photoLoading) this.loadPhotos(false);
+    } else if (this.view === "discover") {
+      if (this.discoverCursor && !this.discoverLoading) this.loadDiscover(false);
+    }
   }
 
   renderResults() {
@@ -1005,6 +1025,8 @@ class GalleryApp {
       browsingLevel: String(levelMask(this.levels) || 3),
       nsfw: this.settings?.allow_nsfw ? "true" : "false",
     });
+    // pull a specific media type only (Civitai `types` filter)
+    if (this.photoMedia) params.set("types", this.photoMedia);
     if (!reset && this.photoCursor) params.set("cursor", this.photoCursor);
     try {
       const data = await getJson(`/illustrious/gallery/images?${params.toString()}`);
@@ -2053,7 +2075,7 @@ class GalleryApp {
   visiblePhotos() {
     const mask = levelMask(this.levels);
     const query = this.query.trim().toLowerCase();
-    return this.photoItems.filter((photo) => {
+    const filtered = this.photoItems.filter((photo) => {
       const level = Number(photo.browsingLevel) || 0;
       if (level & 32) return false;
       if (level && (!mask || !(level & mask))) return false;
@@ -2063,6 +2085,13 @@ class GalleryApp {
       if (query && !`${photo.username || ""} ${photo.prompt || ""} ${photo.baseModel || ""}`.toLowerCase().includes(query)) return false;
       return true;
     });
+    // also honor explicit media filter + videos-first ordering
+    let out = filtered;
+    if (this.photoMedia) out = out.filter((photo) => String(photo.type || "image").toLowerCase() === this.photoMedia);
+    if (this.photoGroupVideos) {
+      out = [...out].sort((a, b) => Number(String(b.type || "").toLowerCase() === "video") - Number(String(a.type || "").toLowerCase() === "video"));
+    }
+    return out;
   }
 
   resetFilters() {

@@ -580,7 +580,7 @@ async def images_api(request: web.Request) -> web.Response:
             "nsfw": "true" if allow_nsfw else "false",
             "withMeta": "true",
         }
-        for key, param in (("username", "username"), ("modelId", "modelId"), ("postId", "postId"), ("cursor", "cursor"), ("page", "page")):
+        for key, param in (("username", "username"), ("modelId", "modelId"), ("postId", "postId"), ("cursor", "cursor"), ("page", "page"), ("types", "types")):
             value = str(request.query.get(key) or "").strip()
             if value:
                 params[param] = value
