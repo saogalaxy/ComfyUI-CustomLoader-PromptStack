@@ -2355,7 +2355,18 @@ class GalleryApp {
       for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); }
     }
     host.replaceChildren();
-    const mk = (path, label, active) => {
+    // Collapsible hierarchical tree; default collapsed.
+    if (!this.dlExpandedFolders) this.dlExpandedFolders = {};
+    const children = new Map();
+    for (const path of set) {
+      const slash = path.lastIndexOf("/");
+      const parent = slash >= 0 ? path.slice(0, slash) : "";
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(path);
+    }
+    for (const list of children.values()) list.sort((a, b) => a.localeCompare(b));
+    const expanded = this.dlExpandedFolders;
+    const mkSelect = (path, label, active) => {
       const b = el("button", `ng-dl-folder${active ? " active" : ""}`, label);
       b.type = "button";
       b.title = path || "(root)";
@@ -2368,13 +2379,29 @@ class GalleryApp {
       });
       return b;
     };
-    host.appendChild(mk("", "(root)", !current));
-    for (const path of [...set].sort((a, b) => a.localeCompare(b))) {
-      const depth = path.split("/").length - 1;
-      const b = mk(path, path.split("/").pop(), current === path);
-      b.style.paddingLeft = `${6 + depth * 12}px`;
-      host.appendChild(b);
-    }
+    const renderNode = (path, depth) => {
+      const kids = children.get(path) || [];
+      const hasChildren = kids.length > 0;
+      const isExpanded = expanded[path] === true;
+      const row = el("div", "ng-dl-folder-row");
+      row.style.paddingLeft = `${6 + depth * 12}px`;
+      const caret = el("button", `ng-folder-caret${hasChildren ? "" : " leaf"}`, hasChildren ? (isExpanded ? "▾" : "▸") : "");
+      caret.type = "button";
+      caret.title = isExpanded ? "Collapse" : "Expand";
+      caret.tabIndex = hasChildren ? 0 : -1;
+      caret.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!hasChildren) return;
+        expanded[path] = !isExpanded;
+        refresh();
+      });
+      const labelBtn = mkSelect(path, path.split("/").pop(), current === path);
+      row.append(caret, labelBtn);
+      host.appendChild(row);
+      if (hasChildren && isExpanded) for (const child of kids) renderNode(child, depth + 1);
+    };
+    host.appendChild(mkSelect("", "(root)", !current));
+    for (const top of children.get("") || []) renderNode(top, 0);
   }
 
   updateDownloadTarget(model, kind, targetEl) {
@@ -2652,6 +2679,11 @@ function ensureStyle() {
     .ng-check input { accent-color:#2f75d6; }
     .ng-folder-tree { display:flex; flex-direction:column; gap:2px; }
     .ng-folder-row { display:flex; align-items:center; gap:2px; min-width:0; }
+    .ng-dl-folder-tree { max-height:160px; overflow:auto; border:1px solid #29313b; border-radius:6px; padding:4px; margin:4px 0; background:#101319; }
+    .ng-dl-folder-row { display:flex; align-items:center; gap:2px; min-width:0; }
+    .ng-dl-folder { flex:1 1 auto; text-align:left; padding:3px 6px; border:0; border-radius:4px; background:transparent; color:#b8c3d1; font-size:11px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ng-dl-folder:hover { background:#202630; }
+    .ng-dl-folder.active { background:#24364a; color:#d9eaff; }
     .ng-folder-caret { flex:0 0 16px; width:16px; height:22px; padding:0; border:0; border-radius:4px; background:transparent; color:#8aa0b8; font-size:10px; line-height:1; cursor:pointer; }
     .ng-folder-caret:hover { background:#202630; color:#cfe0ff; }
     .ng-folder-caret.leaf { cursor:default; visibility:hidden; }
