@@ -49,7 +49,11 @@ function ensureStyle() {
     .ill-gal-sidebar { grid-area:sidebar; display:flex; flex-direction:column; gap:5px; min-width:0; min-height:0; overflow:auto; padding:10px; border-right:1px solid #303640; background:#1b1f26; }
     .ill-sidebar-title { margin:7px 0 2px; color:#9aa2ad; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
     .ill-gal-sidebar select { width:100%; padding:6px; }
+    .ill-folder-tree-row { display:flex; align-items:center; gap:2px; min-width:0; width:100%; }
+    .ill-folder-expand, .ill-folder-expand-spacer { flex:0 0 20px; width:20px; min-width:20px; padding:3px 0 !important; text-align:center; }
+    .ill-folder-expand-spacer { display:inline-block; }
     .ill-tree-item { width:100%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent !important; border-color:transparent !important; }
+    .ill-folder-tree-row .ill-tree-item { flex:1 1 auto; min-width:0; }
     .ill-tree-item:hover, .ill-tree-item.selected { background:#28313d !important; border-color:#39414d !important; }
     .ill-gal-crumbs { grid-area:crumbs; min-width:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap; min-height:38px; padding:5px 14px; border-bottom:1px solid #303640; }
     .ill-stack-head { grid-area:stackhead; min-width:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap; min-height:38px; padding:5px 12px; border-left:1px solid #303640; border-bottom:1px solid #303640; background:#1b1f26; font-weight:700; }
@@ -765,27 +769,62 @@ function renderBrowserSidebar(node) {
   all.className = ui.folder ? "ill-tree-item" : "ill-tree-item selected";
   ui.sidebar.appendChild(all);
 
-  const folders = new Set();
+  const root = { path: "", name: "", children: new Map(), count: 0 };
+  const nodes = new Map([["", root]]);
   for (const item of catalog) {
-    const parts = String(item.folder || "").split("/").filter(Boolean);
+    const parts = String(item.folder || "").replaceAll("\\", "/").split("/").filter(Boolean);
     let path = "";
+    let parent = root;
     for (const part of parts) {
       path = path ? `${path}/${part}` : part;
-      folders.add(path);
+      if (!nodes.has(path)) {
+        const child = { path, name: part, children: new Map(), count: 0 };
+        nodes.set(path, child);
+        parent.children.set(part, child);
+      }
+      parent = nodes.get(path);
+      parent.count += 1;
     }
   }
-  for (const path of [...folders].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))) {
-    const depth = path.split("/").length - 1;
-    const count = catalog.filter((item) => item.folder === path || String(item.folder || "").startsWith(`${path}/`)).length;
-    const button = actionButton(`${path.split("/").pop()}  ${count}`, () => {
-      ui.folder = path;
-      renderGrid(node);
-    });
-    button.className = ui.folder === path ? "ill-tree-item selected" : "ill-tree-item";
-    button.style.paddingLeft = `${10 + depth * 14}px`;
-    button.title = path;
-    ui.sidebar.appendChild(button);
-  }
+  const drawTree = (parent, depth = 0) => {
+    const children = [...parent.children.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    );
+    for (const child of children) {
+      const row = document.createElement("div");
+      row.className = "ill-folder-tree-row";
+      row.style.paddingLeft = `${Math.min(depth, 5) * 9}px`;
+      if (child.children.size) {
+        const expand = actionButton(ui.expandedFolders[child.path] ? "▾" : "▸", () => {
+          ui.expandedFolders[child.path] = !ui.expandedFolders[child.path];
+          renderBrowserSidebar(node);
+        });
+        expand.className = "ill-folder-expand";
+        expand.setAttribute("aria-label", ui.expandedFolders[child.path] ? "Collapse folder" : "Expand folder");
+        row.appendChild(expand);
+      } else {
+        const spacer = document.createElement("span");
+        spacer.className = "ill-folder-expand-spacer";
+        row.appendChild(spacer);
+      }
+      const select = actionButton(`${child.name}  ${child.count}`, () => {
+        ui.folder = child.path;
+        const parts = child.path.split("/");
+        let current = "";
+        for (const part of parts.slice(0, -1)) {
+          current = current ? `${current}/${part}` : part;
+          ui.expandedFolders[current] = true;
+        }
+        renderGrid(node);
+      });
+      select.className = child.path === ui.folder ? "ill-tree-item selected" : "ill-tree-item";
+      select.title = child.path;
+      row.appendChild(select);
+      ui.sidebar.appendChild(row);
+      if (child.children.size && ui.expandedFolders[child.path]) drawTree(child, depth + 1);
+    }
+  };
+  drawTree(root);
 
   addGroupTitle("Base Model");
   const baseModels = [...new Set(catalog.map((item) => String(item.base_model || "").trim()).filter(Boolean))]
@@ -1151,6 +1190,12 @@ function attachGallery(node) {
   const grid = document.createElement("div");
   grid.className = "ill-grid";
 
+  bar.style.gridArea = "toolbar";
+  sidebar.style.gridArea = "sidebar";
+  crumbs.style.gridArea = "crumbs";
+  stackHead.style.gridArea = "stackhead";
+  grid.style.gridArea = "browser";
+  stack.style.gridArea = "stack";
   root.append(bar, sidebar, stackHead, stack, crumbs, grid);
   hiddenHost.appendChild(root);
   nodeRoot.appendChild(hiddenHost);
@@ -1177,6 +1222,7 @@ function attachGallery(node) {
     crumbs,
     grid,
     folder: "",
+    expandedFolders: {},
     query: "",
     mode: "local",
     discoverQuery: "",
