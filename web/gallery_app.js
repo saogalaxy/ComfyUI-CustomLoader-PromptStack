@@ -2307,14 +2307,74 @@ class GalleryApp {
     sub.type = "text";
     sub.placeholder = "subfolder (optional), e.g. myloras";
     sub.value = this.downloadSubfolder || "";
-    sub.addEventListener("input", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); });
-    sub.addEventListener("change", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); });
+    sub.addEventListener("input", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); refreshTree(); });
+    sub.addEventListener("change", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); refreshTree(); });
     const targetEl = el("div", "ng-note ng-dl-target", "");
-    wrap.append(label, rootSelect, sub, targetEl);
+    // Folder tree picker + "New folder".
+    const tree = el("div", "ng-dl-folder-tree");
+    const refreshTree = () => this.renderDownloadFolderTree(tree, kind, sub, model, targetEl, refreshTree);
+    const newFolderBtn = el("button", "ng-mini ng-new-folder", "＋ New folder");
+    newFolderBtn.type = "button";
+    newFolderBtn.addEventListener("click", async () => {
+      const name = window.prompt("New folder name (inside the selected root)", "");
+      if (name == null || !name.trim()) return;
+      const base = (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/\/+$/g, "");
+      const next = (base ? base + "/" : "") + name.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      try {
+        await postJson("/illustrious/gallery/mkdir", { kind, subfolder: next, ...(this.downloadRoot ? { target_root: this.downloadRoot, root: this.downloadRoot } : {}) });
+        this.downloadSubfolder = next;
+        sub.value = next;
+        this.persist();
+        this.updateDownloadTarget(model, kind, targetEl);
+        if (this.view === "local" || true) await this.loadLocal(true).catch(() => {});
+        refreshTree();
+        this.setStatus(`Created folder ${next}`);
+      } catch (error) { this.setStatus(String(error?.message || error), true); }
+    });
+    wrap.append(label, rootSelect, sub, newFolderBtn, tree, targetEl);
     this.updateDownloadTarget(model, kind, targetEl);
+    refreshTree();
     // root change also updates target preview
     rootSelect.addEventListener("change", () => this.updateDownloadTarget(model, kind, targetEl));
     return wrap;
+  }
+
+  renderDownloadFolderTree(host, kind, subInput, model, targetEl, refresh) {
+    if (!host) return;
+    const items = this.localItems?.[kind] || [];
+    const set = new Set();
+    for (const it of items) {
+      const parts = String(it.folder || "").split("/").filter(Boolean);
+      let p = "";
+      for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); }
+    }
+    // include currently-selected subfolder even if not yet on disk
+    const current = (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/\/+$/g, "");
+    if (current) {
+      const parts = current.split("/").filter(Boolean); let p = "";
+      for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); }
+    }
+    host.replaceChildren();
+    const mk = (path, label, active) => {
+      const b = el("button", `ng-dl-folder${active ? " active" : ""}`, label);
+      b.type = "button";
+      b.title = path || "(root)";
+      b.addEventListener("click", () => {
+        this.downloadSubfolder = path;
+        if (subInput) subInput.value = path;
+        this.persist();
+        this.updateDownloadTarget(model, kind, targetEl);
+        refresh();
+      });
+      return b;
+    };
+    host.appendChild(mk("", "(root)", !current));
+    for (const path of [...set].sort((a, b) => a.localeCompare(b))) {
+      const depth = path.split("/").length - 1;
+      const b = mk(path, path.split("/").pop(), current === path);
+      b.style.paddingLeft = `${6 + depth * 12}px`;
+      host.appendChild(b);
+    }
   }
 
   updateDownloadTarget(model, kind, targetEl) {

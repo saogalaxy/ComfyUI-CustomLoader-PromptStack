@@ -955,6 +955,37 @@ async def downloads_api(request: web.Request) -> web.Response:
         return web.json_response({"success": False, "error": str(exc)}, status=400)
 
 
+async def mkdir_api(request: web.Request) -> web.Response:
+    """Create a subfolder under a model root (safe; confined inside root)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or "loras"))
+    root = _folder_for(kind)
+    requested_root = str(body.get("target_root") or body.get("root") or "").strip()
+    if requested_root:
+        candidate = os.path.abspath(os.path.expanduser(requested_root))
+        if os.path.isdir(candidate):
+            root = candidate
+    subfolder = _safe_subfolder(body.get("subfolder"))
+    if not subfolder:
+        return web.json_response({"success": False, "error": "Missing folder name"}, status=400)
+    directory = os.path.abspath(os.path.join(root, subfolder))
+    if os.path.commonpath([os.path.abspath(root), directory]) != os.path.abspath(root):
+        return web.json_response({"success": False, "error": "Folder must remain inside the model root"}, status=400)
+    try:
+        os.makedirs(directory, exist_ok=True)
+    except OSError as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    try:
+        folder_paths.get_filename_list(kind)
+    except Exception:
+        pass
+    rel = os.path.relpath(directory, os.path.abspath(root)).replace("\\", "/")
+    return web.json_response({"success": True, "path": directory, "relative_path": rel, "kind": kind, "root": os.path.abspath(root)})
+
+
 async def local_delete_api(request: web.Request) -> web.Response:
     """Delete a local model file (and its sidecars) after safety checks."""
     try:
@@ -1013,6 +1044,7 @@ def register_gallery_routes() -> None:
     routes.get("/illustrious/gallery/images")(images_api)
     routes.get("/illustrious/gallery/local")(local_api)
     routes.post("/illustrious/gallery/local/delete")(local_delete_api)
+    routes.post("/illustrious/gallery/mkdir")(mkdir_api)
     routes.get("/illustrious/gallery/favorites")(favorites_api)
     routes.post("/illustrious/gallery/favorites")(favorites_api)
     routes.get("/illustrious/gallery/downloads")(downloads_api)
