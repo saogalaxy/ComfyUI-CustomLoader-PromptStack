@@ -120,6 +120,15 @@ function photoThumb(photo, width = 450) {
   return `${url}${url.includes("?") ? "&" : "?"}width=${width}`;
 }
 
+// Civitai.red mirror for direct opening (user preference); API stays civitai.com.
+function civitaiRed(url) {
+  return String(url || "").replace(/civitai\.com/gi, "civitai.red");
+}
+function civitaiModelUrl(id, versionId) {
+  const base = `https://civitai.red/models/${id}`;
+  return versionId ? `${base}?modelVersionId=${versionId}` : base;
+}
+
 function modelImage(model, width = 450) {
   const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
   for (const version of versions) {
@@ -1645,7 +1654,7 @@ class GalleryApp {
       const locked = el("div", "ng-locked");
       locked.append(
         el("p", "", "🔒 Early access: this model needs to be unlocked on Civitai (Buzz) before it can be downloaded here."),
-        button("Unlock on Civitai", () => window.open(`https://civitai.com/models/${model.id}`, "_blank", "noopener"), "ng-button"),
+        button("Unlock on Civitai", () => window.open(civitaiModelUrl(model.id), "_blank", "noopener"), "ng-button"),
       );
       wrap.appendChild(locked);
     }
@@ -1685,7 +1694,7 @@ class GalleryApp {
     const downloadBox = el("div", "ng-download-box");
     downloadBox.append(
       button(`${downloadLabel}${file.sizeKB ? ` · ${sizeLabel(file.sizeKB)}` : ""}`, () => this.queueDownload(model, version, file, modelTypeIsLora(model)), "ng-primary"),
-      button("Open on Civitai", () => window.open(`https://civitai.com/models/${model.id}`, "_blank", "noopener"), "ng-button"),
+      button("Open on Civitai", () => window.open(civitaiModelUrl(model.id), "_blank", "noopener"), "ng-button"),
     );
     wrap.appendChild(downloadBox);
     wrap.appendChild(this.buildDownloadLocation(model));
@@ -1823,7 +1832,7 @@ class GalleryApp {
     wrap.appendChild(this.renderTriggerEditor(item, kind, triggerWords));
     if (item.description) wrap.appendChild(el("p", "ng-description", stripHtml(item.description).slice(0, 600)));
     const links = el("div", "ng-download-box");
-    if (item.model_id) links.append(button("Open on Civitai", () => window.open(`https://civitai.com/models/${item.model_id}`, "_blank", "noopener"), "ng-button"));
+    if (item.model_id) links.append(button("Open on Civitai", () => window.open(civitaiModelUrl(item.model_id), "_blank", "noopener"), "ng-button"));
     // Delete local model + rescan (fork parity)
     links.append(button("Delete local file", async () => {
       if (!window.confirm(`Delete ${item.name}? This removes the model file and its sidecars from disk.`)) return;
@@ -1953,7 +1962,7 @@ class GalleryApp {
       button("Copy prompt", () => this.copyPhotoPrompt(photo), "ng-button"),
       ...(photo.prompt ? [button("Save prompt to library", () => this.savePhotoPromptToLibrary(photo), "ng-button")] : []),
       button("Mute creator", () => this.muteCreator(photo.username), "ng-button"),
-      ...(photo.pageUrl ? [button("Open on Civitai", () => window.open(photo.pageUrl, "_blank", "noopener"), "ng-button")] : []),
+      ...(photo.pageUrl ? [button("Open on Civitai", () => window.open(civitaiRed(photo.pageUrl), "_blank", "noopener"), "ng-button")] : []),
     );
     wrap.appendChild(actions);
 
@@ -2174,7 +2183,7 @@ class GalleryApp {
       base_model: version.baseModel || "",
       type: model.type || "",
       preview_url: modelImage(model, 450),
-      civitai_url: model.id ? `https://civitai.com/models/${model.id}` : "",
+      civitai_url: model.id ? `https://civitai.red/models/${model.id}` : "",
       model,
     };
   }
