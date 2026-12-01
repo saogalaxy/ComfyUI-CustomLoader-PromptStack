@@ -2072,6 +2072,9 @@ class GalleryApp {
     const reuse = el("div", "ng-download-box");
     reuse.appendChild(button("Reuse for new generation", () => this.reuseAsset(asset), "ng-button"));
     wrap.appendChild(reuse);
+
+    // mini stacker preview (live LoRA stack on this node), like other detail panes
+    wrap.appendChild(this.renderStackPanel());
     return wrap;
   }
 
