@@ -2009,6 +2009,10 @@ class GalleryApp {
     return img;
   }
 
+  applyAssetViewerMode() {
+    this.root?.classList.toggle("ng-asset-viewer-mode", Boolean(this.assetViewer));
+  }
+
   renderAssetDetail(asset) {
     const wrap = el("div", "ng-detail-scroll");
     const fav = this.favoriteForAsset(asset);
@@ -2027,7 +2031,7 @@ class GalleryApp {
 
     const actions = el("div", "ng-download-box");
     actions.append(
-      button(this.assetViewer ? "Smaller viewer" : "Larger viewer", () => { this.assetViewer = !this.assetViewer; this.renderDetail(); }, "ng-button"),
+      button(this.assetViewer ? "Smaller viewer" : "Larger viewer", () => { this.assetViewer = !this.assetViewer; this.applyAssetViewerMode(); this.renderDetail(); }, "ng-button"),
       button("Download", () => { const a = document.createElement("a"); a.href = asset.download_url; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); }, "ng-button"),
       button("Open model", () => window.open(asset.url, "_blank", "noopener"), "ng-mini"),
     );
@@ -2043,8 +2047,11 @@ class GalleryApp {
       const list = el("div", "ng-resource-list");
       for (const resource of asset.resources) {
         const label = resource.name || resource.modelVersionId || resource.modelId || "resource";
-        const row = el("div", "ng-resource");
+        const row = el("button", "ng-resource ng-resource-click", "");
+        row.type = "button";
+        row.title = `Add ${label} to a stacker`;
         row.append(el("span", "", label), el("span", "ng-resource-type", resource.type || ""), el("span", "ng-resource-weight", resource.weight != null ? `×${resource.weight}` : ""));
+        row.addEventListener("click", () => this.addAssetResourceToStack(resource));
         list.appendChild(row);
       }
       block.appendChild(list);
@@ -2098,6 +2105,31 @@ class GalleryApp {
   reuseAsset(asset) {
     if (asset.prompt) this.useAssetPrompt(asset);
     this.setStatus(`Reusing ${asset.name}: prompt${asset.prompt ? " added" : " copied"}; reference the asset in your workflow.`);
+  }
+
+  // "fit the stackers" — clicking a generation resource re-adds it.
+  addAssetResourceToStack(resource) {
+    const api = window.__illGalleryAPI;
+    const type = String(resource.type || "").toLowerCase();
+    const name = resource.name || "";
+    // find a canvas stacker to target
+    const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousLoraGallery" || n?.type === "IllustriousCombinedStacker");
+    if (!target) { this.setStatus("Add an Illustrious LoRA Gallery / Combined node first", true); return; }
+    // LoRA/checkpoint/unet models -> LoRA/model stack (match local install)
+    const local = this.findLocalResource(resource);
+    if (local || type === "lora" || type === "checkpoint" || type === "unet") {
+      const added = api?.addStackItem?.(target, {
+        name: local?.name || name,
+        strength_model: resource.weight ?? 1,
+        strength_clip: resource.weight ?? 1,
+        trigger_loaded: true,
+      });
+      this.setStatus(added ? `Added ${name} to stack` : `Could not add ${name} (not found locally?)`, !added);
+      return;
+    }
+    // prompt-like resources -> prompt stacker (combined) 
+    window.__illPromptStackAPI?.pushStackEntry?.(target, { id: `asset-res-${name}`, name, text: name, on: true });
+    this.setStatus(`Added ${name}`);
   }
 
   favoriteItemForAsset(asset) {
@@ -2986,6 +3018,10 @@ function ensureStyle() {
     .ng-icon-button { width:34px; height:34px; border:1px solid #303844; border-radius:8px; background:#202630; color:#d5deeb; font-size:17px; cursor:pointer; }
     .ng-icon-button.active { border-color:#66a8ff; color:#fff; }
     .ng-content { min-height:0; display:grid; grid-template-columns:225px minmax(0,1fr) 365px; }
+/* Larger viewer mode: widen the whole detail panel, hide sidebar. */
+.ng-overlay.ng-asset-viewer-mode .ng-content { grid-template-columns: minmax(0,1fr) minmax(460px, 52vw); }
+.ng-overlay.ng-asset-viewer-mode .ng-sidebar { display:none; }
+.ng-overlay.ng-asset-viewer-mode .ng-detail-scroll { padding:14px; }
     .ng-sidebar { min-height:0; overflow:auto; padding:15px 12px; border-right:1px solid #303844; background:#151920; }
     .ng-browse { min-width:0; min-height:0; display:grid; grid-template-rows:auto auto minmax(0,1fr); }
     .ng-toolbar { display:flex; align-items:center; gap:9px; padding:14px 16px 11px; }

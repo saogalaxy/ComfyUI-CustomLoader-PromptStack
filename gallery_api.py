@@ -1113,12 +1113,44 @@ def _assets_root() -> str:
 
 
 def _asset_prompt(path: str) -> str:
-    """Best-effort embedded generation prompt for reuse."""
+    """Best-effort embedded generation prompt for reuse + display."""
+    # sidecar first
     try:
         info = read_sidecar_info(path)
-        return str(info.get("activation_text") or "").strip()
+        text = str(info.get("activation_text") or "").strip()
+        if text:
+            return text
     except Exception:
-        return ""
+        pass
+    # embedded ComfyUI PNG prompt -> extract text-prompt fields
+    try:
+        from PIL import Image  # type: ignore
+        with Image.open(path) as im:
+            raw = str((getattr(im, "info", {}) or {}).get("prompt") or "")
+        if raw:
+            data = json.loads(raw)
+            texts: list[str] = []
+            _PROMPT_KEYS = ("text", "prompt", "value", "string", "positive")
+            def _walk(o: Any) -> None:
+                if isinstance(o, dict):
+                    ct = str(o.get("class_type") or "").lower()
+                    inputs = o.get("inputs") if isinstance(o.get("inputs"), dict) else {}
+                    if "cliptextencode" in ct.replace("_", "") or "prompt" in ct:
+                        for k in _PROMPT_KEYS:
+                            v = inputs.get(k)
+                            if isinstance(v, str) and v.strip():
+                                texts.append(v.strip())
+                    for v in o.values():
+                        _walk(v)
+                elif isinstance(o, list):
+                    for v in o:
+                        _walk(v)
+            _walk(data)
+            if texts:
+                return texts[0][:2000]
+    except Exception:
+        pass
+    return ""
 
 
 def _asset_resources(path: str) -> list[dict[str, Any]]:
