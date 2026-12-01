@@ -22,6 +22,15 @@ function ensureStyle() {
   const style = document.createElement("style");
   style.id = "ill-lora-gallery-style";
   style.textContent = `
+    .ill-gal-launcher { display:flex; flex-direction:column; gap:5px; width:100%; min-width:250px; box-sizing:border-box; padding:4px; color:#ddd; font-size:12px; }
+    .ill-gal-launcher-button { min-height:32px; font-weight:600; }
+    .ill-gal-launcher-summary { color:#9aa; font-size:11px; }
+    .ill-gal-hidden-host { display:none !important; }
+    .ill-gal-overlay { position:fixed; inset:0; z-index:10020; display:flex; align-items:center; justify-content:center; padding:2vh 2vw; box-sizing:border-box; background:rgba(0,0,0,.68); backdrop-filter:blur(3px); }
+    .ill-gal-dialog { display:flex; flex-direction:column; width:min(1500px,96vw); height:min(940px,96vh); min-height:0; overflow:hidden; border:1px solid #39414d; border-radius:12px; background:#15181d; color:#e4e8ee; box-shadow:0 24px 80px rgba(0,0,0,.65); }
+    .ill-gal-dialog-header { display:flex; flex:0 0 auto; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-bottom:1px solid #303640; background:#1b1f26; }
+    .ill-gal-dialog-body { display:flex; flex:1 1 auto; min-height:0; overflow:hidden; padding:12px; }
+    .ill-gal-dialog-body > .ill-gal { width:100%; height:100%; min-height:0; }
     .ill-gal { display:flex; flex-direction:column; gap:6px; width:100%; height:100%; box-sizing:border-box; color:#ddd; font-size:12px; }
     .ill-gal-bar, .ill-gal-crumbs, .ill-stack-head { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
     .ill-gal input, .ill-gal select, .ill-gal textarea, .ill-gal button { font:inherit; color:#eee; background:#1b1b1b; border:1px solid #333; border-radius:4px; }
@@ -247,6 +256,11 @@ function renderStack(node) {
   const ui = node.__illGallery;
   const stack = node.__illStack || [];
   ui.stackHead.textContent = `Stack (${stack.length})`;
+  if (ui.launcherSummary) {
+    ui.launcherSummary.textContent = stack.length
+      ? `${stack.length} LoRA${stack.length === 1 ? "" : "s"} in stack`
+      : "No LoRAs stacked";
+  }
   ui.stack.replaceChildren();
   if (!stack.length) {
     const empty = document.createElement("div");
@@ -788,11 +802,56 @@ function toggleLora(node, name) {
 }
 
 function fit(node) {
-  const open = node.__illGallery?.open !== false;
-  const height = open ? 640 : 250;
+  const height = 150;
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];
-  node.setSize([Math.max(node.size[0], 500), height + 70]);
+  node.setSize([Math.max(node.size[0], 360), height + 40]);
+}
+
+function closeGalleryOverlay(node) {
+  const ui = node?.__illGallery;
+  if (!ui?.overlay) return;
+  document.removeEventListener("keydown", ui.onKeyDown, true);
+  ui.hiddenHost.appendChild(ui.root);
+  ui.overlay.remove();
+  ui.overlay = null;
+}
+
+function openGalleryOverlay(node) {
+  const ui = node?.__illGallery;
+  if (!ui) return;
+  if (ui.overlay) return;
+
+  const overlay = document.createElement("div");
+  overlay.className = "ill-gal-overlay";
+  const dialog = document.createElement("div");
+  dialog.className = "ill-gal-dialog";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-label", "LoRA Gallery");
+  const header = document.createElement("div");
+  header.className = "ill-gal-dialog-header";
+  const title = document.createElement("strong");
+  title.textContent = "LoRA Gallery";
+  const close = actionButton("Close", () => closeGalleryOverlay(node));
+  header.append(title, close);
+  const body = document.createElement("div");
+  body.className = "ill-gal-dialog-body";
+  body.appendChild(ui.root);
+  dialog.append(header, body);
+  overlay.appendChild(dialog);
+  overlay.addEventListener("pointerdown", (event) => {
+    if (event.target === overlay) closeGalleryOverlay(node);
+  });
+  ui.onKeyDown = (event) => {
+    if (event.key === "Escape") closeGalleryOverlay(node);
+  };
+  document.addEventListener("keydown", ui.onKeyDown, true);
+  document.body.appendChild(overlay);
+  ui.overlay = overlay;
+  ui.root.style.display = "flex";
+  if (ui.mode === "discover" && !ui.discoverItems.length) void loadDiscover(node, true);
+  else renderGrid(node);
 }
 
 function attachGallery(node) {
@@ -801,6 +860,16 @@ function attachGallery(node) {
   hideWidget(stackWidget(node));
   readStack(node);
 
+  const nodeRoot = document.createElement("div");
+  nodeRoot.className = "ill-gal-launcher";
+  const openButton = actionButton("Open LoRA Gallery", () => openGalleryOverlay(node));
+  openButton.className = "ill-gal-launcher-button";
+  const launcherSummary = document.createElement("div");
+  launcherSummary.className = "ill-gal-launcher-summary";
+  nodeRoot.append(openButton, launcherSummary);
+
+  const hiddenHost = document.createElement("div");
+  hiddenHost.className = "ill-gal-hidden-host";
   const root = document.createElement("div");
   root.className = "ill-gal";
   root.__illNode = node;
@@ -856,14 +925,19 @@ function attachGallery(node) {
   grid.className = "ill-grid";
 
   root.append(bar, stackHead, stack, crumbs, grid);
-  node.addDOMWidget("ill_lora_gallery", "ILLGALLERY", root, {
+  hiddenHost.appendChild(root);
+  nodeRoot.appendChild(hiddenHost);
+  node.addDOMWidget("ill_lora_gallery", "ILLGALLERY", nodeRoot, {
     serialize: false,
     hideOnZoom: false,
-    getMinHeight: () => (node.__illGallery?.open === false ? 250 : 640),
+    getMinHeight: () => 190,
   });
 
   const ui = {
     root,
+    hiddenHost,
+    launcherSummary,
+    overlay: null,
     localMode,
     discoverMode,
     search,
