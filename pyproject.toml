@@ -1,5 +1,5 @@
 [project]
-name = "ComfyUI-Civitai-Model-Library"
+name = "ComfyUI-CustomLoader-PromptStack"
 version = "1.4.1"
 description = "ModelVault makes ComfyUI easier: browse and download models from Civitai, manage your local model library, and stack LoRAs + saved prompts on the node. Checkpoint/LoRA loaders with previews and trigger words, gallery browser (Discover, Photos, Local, Favorites, Downloads), prompt library, and all-in-one stacker nodes."
 readme = "README.md"
