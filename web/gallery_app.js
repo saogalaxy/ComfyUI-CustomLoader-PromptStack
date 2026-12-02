@@ -1568,6 +1568,15 @@ class GalleryApp {
 
   buildDownloadRow(job) {
     const row = el("div", `ng-download-row is-${job.status}`);
+    if (job.preview_url) {
+      row.classList.add("has-thumb");
+      const thumb = el("img", "ng-stack-thumb ng-dl-thumb");
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      thumb.src = job.preview_url;
+      thumb.addEventListener("error", () => thumb.remove());
+      row.appendChild(thumb);
+    }
     const info = el("div", "ng-download-info");
     info.append(
       el("strong", "", job.model_name || job.filename || "Civitai download"),
@@ -2717,12 +2726,13 @@ class GalleryApp {
           ? `${resolved.model_name}${resolved.version_name ? ` · ${resolved.version_name}` : ""}`
           : resource.name || (versionId ? `${resource.type || "Model"} · version ${versionId}` : `model ${resource.modelId || ""}`) || "resource";
         const matched = this.findLocalResource(resource);
+        const thumbUrl = matched?.preview_url || resolved.preview_url || "";
         if (!supported) {
           const row = el("div", "ng-resource is-static ng-resource-row");
           const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", versionId ? `v${versionId}` : ""].filter(Boolean).join(" · ");
           const bodyR = el("div", "ng-resource-row-body");
           bodyR.append(el("span", "", label), el("small", "", meta));
-          row.append(this.resThumb(label, matched?.preview_url), bodyR);
+          row.append(this.resThumb(label, thumbUrl), bodyR);
           list.appendChild(row);
           continue;
         }
@@ -2733,7 +2743,7 @@ class GalleryApp {
         const meta = [resolved.model_type || resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", versionId ? `v${versionId}` : ""].filter(Boolean).join(" · ");
         const bodyR = el("div", "ng-resource-row-body");
         bodyR.append(el("span", "", label), el("small", "", meta));
-        row.append(this.resThumb(label, matched?.preview_url), bodyR, el("span", "ng-resource-link", "→ Discover"));
+        row.append(this.resThumb(label, thumbUrl), bodyR, el("span", "ng-resource-link", "→ Discover"));
         row.addEventListener("click", () => this.openPhotoResourceInDiscover(resource));
         list.appendChild(row);
       }
@@ -4057,6 +4067,8 @@ function ensureStyle() {
     .ng-download-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
     .ng-download-list { display:flex; flex-direction:column; gap:8px; }
     .ng-download-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(90px,180px) auto; align-items:center; gap:10px; padding:10px; border:1px solid #343b45; border-radius:8px; background:#1b1f26; }
+    .ng-download-row.has-thumb { grid-template-columns:34px minmax(0,1fr) minmax(90px,180px) auto; }
+    .ng-dl-thumb { width:34px; height:34px; object-fit:cover; border-radius:6px; background:#0c1015; }
     .ng-download-info { display:flex; flex-direction:column; gap:3px; min-width:0; }
     .ng-download-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ng-download-info span, .ng-download-info small { color:#9aa2ad; font-size:10px; overflow-wrap:anywhere; }

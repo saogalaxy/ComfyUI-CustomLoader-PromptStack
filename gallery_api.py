@@ -519,6 +519,13 @@ async def photo_resource_api(request: web.Request) -> web.Response:
         if not data or data.get("error"):
             return web.json_response({"success": False, "error": str((data or {}).get("error") or "Model version not found")}, status=404)
         model = data.get("model") if isinstance(data.get("model"), dict) else {}
+        preview_url = ""
+        for image in (data.get("images") if isinstance(data.get("images"), list) else []):
+            if not isinstance(image, dict) or str(image.get("type") or "").lower() == "video":
+                continue
+            preview_url = str(image.get("url") or image.get("thumbnail") or "").strip()
+            if preview_url:
+                break
         return web.json_response({
             "success": True,
             "resource": {
@@ -528,6 +535,7 @@ async def photo_resource_api(request: web.Request) -> web.Response:
                 "model_type": str(model.get("type") or ""),
                 "version_name": str(data.get("name") or ""),
                 "base_model": str(data.get("baseModel") or ""),
+                "preview_url": preview_url,
                 "files": data.get("files") if isinstance(data.get("files"), list) else [],
             },
         })
@@ -1108,6 +1116,7 @@ async def downloads_api(request: web.Request) -> web.Response:
             raise ValueError("Download folder must remain inside the selected model root")
         target = os.path.join(directory, name)
         job_id = uuid.uuid4().hex
+        job_previews = _collect_preview_urls(model, version)
         job = {
             "id": job_id,
             "model_id": str(model.get("id") or ""),
@@ -1129,7 +1138,8 @@ async def downloads_api(request: web.Request) -> web.Response:
                 "trainedWords": [str(word) for word in (version.get("trainedWords") or []) if str(word or "").strip()][:60],
                 "creator": str((model.get("creator") or {}).get("username") or "") if isinstance(model.get("creator"), dict) else str(model.get("creator") or ""),
             },
-            "preview_urls": _collect_preview_urls(model, version),
+            "preview_urls": job_previews,
+            "preview_url": (job_previews or [""])[0],
             "status": "queued",
             "progress": 0,
             "total": int(float(file_info.get("sizeKB") or 0) * 1024),
