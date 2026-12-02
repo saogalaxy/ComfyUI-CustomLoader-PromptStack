@@ -1796,13 +1796,27 @@ class GalleryApp {
   // Editable trigger-word block with saved presets (clean-room fork parity).
   renderTriggerEditor(item, kind, triggerWords) {
     const block = el("div", "ng-trigger-block");
-    block.appendChild(el("h3", "", "Trigger words"));
+    // Collapsible like the mini stackers so the panel stays uncluttered.
+    const head = el("button", "ng-trigger-head", "");
+    head.type = "button";
+    const headLabel = el("h3", "", "Trigger words");
+    const headCaret = el("span", "ng-trigger-caret", "▸");
+    head.append(headLabel, headCaret);
+    head.title = "Show trigger editor";
+    block.appendChild(head);
+    const body = el("div", "ng-trigger-body");
+    body.hidden = true;
+    head.addEventListener("click", () => {
+      body.hidden = !body.hidden;
+      headCaret.textContent = body.hidden ? "▸" : "▾";
+      head.title = body.hidden ? "Show trigger editor" : "Hide trigger editor";
+    });
     const ta = el("textarea", "ng-input ng-trigger-text");
     ta.rows = 2;
     ta.value = item.activation_text || (triggerWords || []).join(", ");
     ta.placeholder = "Trigger words";
     ta.addEventListener("input", () => { item.activation_text = ta.value; });
-    block.appendChild(ta);
+    body.appendChild(ta);
     const tagWrap = el("div", "ng-tags");
     for (const word of (triggerWords || []).slice(0, 24)) {
       const chip = el("button", "ng-tag ng-trigger", word);
@@ -1815,7 +1829,7 @@ class GalleryApp {
       });
       tagWrap.appendChild(chip);
     }
-    if (tagWrap.childElementCount) block.appendChild(tagWrap);
+    if (tagWrap.childElementCount) body.appendChild(tagWrap);
     const preset = el("select", "ng-select ng-mini-select");
     preset.title = "Trigger preset";
     const nameInput = el("input", "ng-input ng-mini-input");
@@ -1859,7 +1873,8 @@ class GalleryApp {
 
     const presetRow = el("div", "ng-trigger-actions");
     presetRow.append(preset, nameInput);
-    block.append(presetRow, actions, status);
+    body.append(presetRow, actions, status);
+    block.appendChild(body);
     return block;
   }
 
@@ -2091,13 +2106,15 @@ class GalleryApp {
       block.appendChild(el("h3", "", "Generation resources"));
       const list = el("div", "ng-resource-list");
       for (const resource of asset.resources) {
-        // show the file name, not a raw output-relative path
+        // show the file name, not a raw output-relative path; same row
+        // style as the Discover/Photos resource lists.
         const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : (resource.modelVersionId || resource.modelId || "resource");
         const matched = this.findLocalResource({ ...resource, name: label });
         const row = el("button", "ng-resource ng-resource-click", "");
         row.type = "button";
         row.title = `Add ${label} to a stacker${matched ? " (installed)" : ""}`;
-        row.append(el("span", "", label), el("span", "ng-resource-type", resource.type || ""), el("span", "ng-resource-weight", resource.weight != null ? `×${resource.weight}` : ""), matched ? el("span", "ng-resource-installed", "installed") : el("span", "", ""));
+        const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", resource.modelVersionId ? `v${resource.modelVersionId}` : "", resource.modelId ? `m${resource.modelId}` : ""].filter(Boolean).join(" · ");
+        row.append(el("span", "", label), el("small", "", meta), el("span", "ng-resource-link", "→ Stack"));
         row.addEventListener("click", () => this.addAssetResourceToStack({ ...resource, name: label }));
         list.appendChild(row);
       }
@@ -3907,6 +3924,12 @@ function ensureStyle() {
     .ng-download-box { display:flex; gap:8px; padding:0 15px 14px; }
     .ng-download-box > * { flex:1; }
     .ng-trigger-block, .ng-prompt-block { padding:0 15px 12px; }
+    button.ng-trigger-head { display:flex; align-items:center; justify-content:space-between; width:100%; padding:0; border:0; background:none; cursor:pointer; }
+    button.ng-trigger-head:hover h3 { color:#fff; }
+    .ng-trigger-head h3 { margin:0; }
+    .ng-trigger-caret { color:#8aa0b8; font-size:10px; }
+    .ng-trigger-body[hidden] { display:none; }
+    .ng-trigger-body { display:flex; flex-direction:column; gap:6px; margin-top:7px; }
     .ng-trigger-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
     .ng-path-summary-row { display:flex; align-items:center; gap:8px; padding:0 15px 8px; }
     .ng-path-summary-main { flex:1 1 auto; display:flex; align-items:center; gap:7px; min-width:0; padding:6px 9px; border:1px solid #29313b; border-radius:7px; background:#101319; }
