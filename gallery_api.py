@@ -503,6 +503,86 @@ async def model_version_api(request: web.Request) -> web.Response:
         return web.json_response({"success": False, "error": str(exc)}, status=502)
 
 
+async def photo_resource_api(request: web.Request) -> web.Response:
+    """Resolve one Civitai model-version id for the Photos resource list.
+
+    Clean-room parity: returns a slim resource {version_id, model_id,
+    model_name, model_type, version_name, base_model, files} so photo
+    resources show real names instead of raw numbers.
+    """
+    version_id = str(request.query.get("id") or request.query.get("version_id") or "").strip()
+    if not version_id.isdigit():
+        return web.json_response({"success": False, "error": "A numeric model-version id is required"}, status=400)
+    try:
+        config = _load_config()
+        data = await asyncio.to_thread(_fetch_json, f"{API_ROOT}/model-versions/{urllib.parse.quote(version_id)}", config)
+        if not data or data.get("error"):
+            return web.json_response({"success": False, "error": str((data or {}).get("error") or "Model version not found")}, status=404)
+        model = data.get("model") if isinstance(data.get("model"), dict) else {}
+        return web.json_response({
+            "success": True,
+            "resource": {
+                "version_id": str(data.get("id") or version_id),
+                "model_id": str(data.get("modelId") or model.get("id") or ""),
+                "model_name": str(model.get("name") or ""),
+                "model_type": str(model.get("type") or ""),
+                "version_name": str(data.get("name") or ""),
+                "base_model": str(data.get("baseModel") or ""),
+                "files": data.get("files") if isinstance(data.get("files"), list) else [],
+            },
+        })
+    except urllib.error.HTTPError as exc:
+        message = exc.read().decode("utf-8", "replace")[:600]
+        return web.json_response({"success": False, "error": message or str(exc)}, status=exc.code)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=502)
+
+
+async def post_resources_api(request: web.Request) -> web.Response:
+    """Resolve resource version IDs from a Civitai post when photo metadata omits them."""
+    post_id = str(request.query.get("post_id") or "").strip()
+    if not post_id.isdigit():
+        return web.json_response({"success": False, "error": "A numeric post id is required", "resources": []}, status=400)
+    try:
+        config = _load_config()
+        data = await asyncio.to_thread(_fetch_json, f"{API_ROOT}/posts/{urllib.parse.quote(post_id)}", config)
+        if not data or data.get("error"):
+            return web.json_response({"success": False, "error": str((data or {}).get("error") or "Post not found"), "resources": []}, status=404)
+        resources: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def add_version(version_id: Any, resource_type: Any = "", weight: Any = None) -> None:
+            key = str(version_id or "").strip()
+            if not key.isdigit() or key in seen:
+                return
+            seen.add(key)
+            resources.append({"type": str(resource_type or ""), "modelVersionId": int(key), "weight": weight})
+
+        add_version(data.get("modelVersionId"))
+        images = data.get("images") if isinstance(data.get("images"), list) else []
+        for image in images:
+            if not isinstance(image, dict):
+                continue
+            for version_id in image.get("modelVersionIds") or []:
+                add_version(version_id)
+            meta = image.get("meta") if isinstance(image.get("meta"), dict) else {}
+            nested = meta.get("meta") if isinstance(meta.get("meta"), dict) else {}
+            for scope in (meta, nested):
+                linked = scope.get("civitaiResources")
+                if isinstance(linked, dict):
+                    linked = [linked]
+                if isinstance(linked, list):
+                    for resource in linked:
+                        if isinstance(resource, dict):
+                            add_version(resource.get("modelVersionId"), resource.get("type"), resource.get("weight"))
+        return web.json_response({"success": True, "resources": resources})
+    except urllib.error.HTTPError as exc:
+        message = exc.read().decode("utf-8", "replace")[:600]
+        return web.json_response({"success": False, "error": message or str(exc), "resources": []}, status=exc.code)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc), "resources": []}, status=502)
+
+
 async def search_api(request: web.Request) -> web.Response:
     try:
         config = _load_config()
@@ -1571,6 +1651,8 @@ def register_gallery_routes() -> None:
     routes.post("/illustrious/gallery/settings")(settings_api)
     routes.get("/illustrious/gallery/search")(search_api)
     routes.get("/illustrious/gallery/model-version")(model_version_api)
+    routes.get("/illustrious/gallery/photo-resource")(photo_resource_api)
+    routes.get("/illustrious/gallery/post-resources")(post_resources_api)
     routes.get("/illustrious/gallery/images")(images_api)
     routes.get("/illustrious/gallery/local")(local_api)
     routes.post("/illustrious/gallery/local/delete")(local_delete_api)

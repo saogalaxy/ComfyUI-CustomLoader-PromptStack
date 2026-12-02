@@ -229,6 +229,8 @@ class GalleryApp {
     this.photoLoading = false;
     this.photoQueued = false;
     this.photoError = "";
+    this.photoResourceDetails = {};
+    this.photoResourceLoadingId = "";
     this.localItems = { loras: null, checkpoints: null, unet: null };
     this.localLoadingKinds = new Set();
     this.localAllRequested = false;
@@ -442,13 +444,25 @@ class GalleryApp {
     if (!["discover", "photos", "local", "favorites", "assets", "downloads", "settings"].includes(view)) return;
     // Per-view retained selection (fork parity)
     if (!this.viewSelected) this.viewSelected = {};
+    // Per-view search text: switching tabs restores that tab's query instead
+    // of leaking e.g. a Discover query into Photos (empty-grid confusion).
+    if (!this.viewQueries) this.viewQueries = {};
     if (view !== this.view) {
+      this.viewQueries[this.view] = this.query;
       this.viewSelected[this.view] = { ...this.selected };
       this.view = view;
       this.selected = { ...this.selected, ...(this.viewSelected[view] || {}) };
+      this.query = this.viewQueries[view] || "";
     }
     if (view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
     if (view === "discover" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
+    // Fresh view-level status so e.g. Assets counts never leak into Downloads.
+    if (view === "downloads") {
+      const counts = this.downloadCounts();
+      this.setStatus(`${counts.active} active · ${counts.finished} finished · ${this.downloadItems.length} total`);
+    } else if (view === "assets") {
+      this.setStatus(this.assets.length ? `${this.assets.length} assets` : "Loading output assets…");
+    }
     this.persist();
     this.render();
     this.loadView(true);
@@ -514,7 +528,9 @@ class GalleryApp {
         ? "Filter installed models"
         : this.view === "favorites"
           ? "Search favorites"
-          : "Search Civitai photos";
+          : this.view === "assets"
+            ? "Search output assets"
+            : "Search Civitai photos";
     if (this.sort !== this.sortSelect.value) this.sortSelect.value = this.sort;
     if (this.period !== this.periodSelect.value) this.periodSelect.value = this.period;
     this.updateSortOptions();
@@ -1136,6 +1152,11 @@ class GalleryApp {
       }
       this.renderResults();
       if (this.view === "downloads") this.renderDetail();
+      this.renderSidebar();
+      if (this.view === "downloads") {
+        const counts = this.downloadCounts();
+        this.setStatus(`${counts.active} active · ${counts.finished} finished · ${this.downloadItems.length} total`);
+      }
       const active = this.downloadItems.some((job) => ["queued", "downloading"].includes(job.status));
       if (active && this.view === "downloads" && this.root.isConnected) {
         this.downloadTimer = window.setTimeout(() => this.loadDownloads(), 2500);
@@ -1225,6 +1246,11 @@ class GalleryApp {
       this.results.appendChild(grid);
     }
     if (this.photoCursor) this.results.appendChild(this.moreButton(() => this.loadPhotos(false)));
+  }
+
+  downloadCounts() {
+    const active = this.downloadItems.filter((job) => ["queued", "downloading"].includes(job.status)).length;
+    return { active, finished: this.downloadItems.length - active };
   }
 
   renderDownloads() {
@@ -1500,9 +1526,7 @@ class GalleryApp {
     if (photo.type === "video") art.appendChild(el("span", "ng-badge", "Video"));
     art.appendChild(el("span", "ng-level-badge", LEVELS.find((level) => level.bit === Number(photo.browsingLevel))?.label || ""));
     const select = () => {
-      this.selected.photo = photo;
-      this.renderResults();
-      this.renderDetail();
+      this.selectPhoto(photo);
     };
     card.addEventListener("click", select);
     card.addEventListener("keydown", (event) => {
@@ -1619,17 +1643,40 @@ class GalleryApp {
     this.fileIndex = Math.min(this.fileIndex, Math.max(0, files.length - 1));
 
     const media = el("div", "ng-detail-media");
-    const galleryImages = this.versionGalleryImages(model, version);
+    const galleryImages = this.versionGalleryImages(model, version).slice(0, 12);
     const hero = el("div", "ng-gallery-hero");
     const heroImg = el("img");
     heroImg.alt = "";
+    let galleryIndex = 0;
+    const showGalleryItem = (index) => {
+      if (!galleryImages.length) return;
+      galleryIndex = ((index % galleryImages.length) + galleryImages.length) % galleryImages.length;
+      heroImg.style.display = "";
+      heroImg.src = galleryImages[galleryIndex];
+      for (const node of (strip?.querySelectorAll(".ng-gallery-thumb") || [])) node.classList.remove("active");
+      strip?.querySelectorAll(".ng-gallery-thumb")[galleryIndex]?.classList.add("active");
+      if (count) count.textContent = galleryImages.length > 1 ? `${galleryIndex + 1} / ${galleryImages.length}` : "";
+    };
     if (galleryImages.length) heroImg.src = galleryImages[0]; else heroImg.style.display = "none";
     hero.appendChild(heroImg);
+    // click hero opens full image (lightbox parity, clean-room)
+    heroImg.style.cursor = galleryImages.length ? "zoom-in" : "";
+    heroImg.addEventListener("click", () => { if (galleryImages[galleryIndex]) window.open(galleryImages[galleryIndex], "_blank", "noopener"); });
     if (!galleryImages.length) hero.appendChild(el("div", "ng-card-placeholder", (model.name || "?").slice(0, 1).toUpperCase()));
     media.appendChild(hero);
+    let strip = null;
+    let count = null;
     if (galleryImages.length > 1) {
-      const strip = el("div", "ng-gallery-strip");
-      galleryImages.slice(0, 12).forEach((src, index) => {
+      const prev = el("button", "ng-gallery-nav prev", "‹");
+      prev.type = "button"; prev.title = "Previous preview";
+      prev.addEventListener("click", (event) => { event.stopPropagation(); showGalleryItem(galleryIndex - 1); });
+      const next = el("button", "ng-gallery-nav next", "›");
+      next.type = "button"; next.title = "Next preview";
+      next.addEventListener("click", (event) => { event.stopPropagation(); showGalleryItem(galleryIndex + 1); });
+      count = el("span", "ng-gallery-count", `1 / ${galleryImages.length}`);
+      media.append(prev, next, count);
+      strip = el("div", "ng-gallery-strip");
+      galleryImages.forEach((src, index) => {
         const thumb = el("button", `ng-gallery-thumb${index === 0 ? " active" : ""}`);
         thumb.type = "button";
         const img = el("img");
@@ -1637,12 +1684,7 @@ class GalleryApp {
         img.alt = "";
         img.src = src;
         thumb.appendChild(img);
-        thumb.addEventListener("click", () => {
-          heroImg.style.display = "";
-          heroImg.src = src;
-          for (const node of strip.querySelectorAll(".ng-gallery-thumb")) node.classList.remove("active");
-          thumb.classList.add("active");
-        });
+        thumb.addEventListener("click", () => showGalleryItem(index));
         strip.appendChild(thumb);
       });
       media.appendChild(strip); // placeholder; moved outside media below
@@ -1728,13 +1770,24 @@ class GalleryApp {
       button(`${downloadLabel}${file.sizeKB ? ` · ${sizeLabel(file.sizeKB)}` : ""}`, () => this.queueDownload(model, version, file, modelTypeIsLora(model)), "ng-primary"),
       button("Open on Civitai", () => window.open(civitaiModelUrl(model.id, version?.id), "_blank", "noopener"), "ng-button"),
       ...(fileDownloadUrl(file, version, model) ? [button("Open download source", () => window.open(fileDownloadUrl(file, version, model), "_blank", "noopener"), "ng-button")] : []),
+      button("View photos", () => { this.query = model.name || ""; this.persist(); this.setView("photos"); if (this.view === "photos") this.loadPhotos(true); }, "ng-button"),
     );
     wrap.appendChild(downloadBox);
     wrap.appendChild(this.buildDownloadLocation(model));
 
     if (Array.isArray(version.trainedWords) && version.trainedWords.length) {
       const triggers = el("div", "ng-trigger-block");
-      triggers.appendChild(el("h3", "", "Trigger words"));
+      const head = el("div", "ng-trigger-head");
+      head.appendChild(el("h3", "", "Trigger words"));
+      if (version.trainedWords.length > 1) {
+        const copyAll = button(`Copy all (${version.trainedWords.length})`, () => {
+          navigator.clipboard?.writeText(version.trainedWords.join(", ")).catch(() => {});
+          copyAll.classList.add("copied");
+          window.setTimeout(() => copyAll.classList.remove("copied"), 900);
+        }, "ng-mini");
+        head.appendChild(copyAll);
+      }
+      triggers.appendChild(head);
       const tagWrap = el("div", "ng-tags");
       for (const word of version.trainedWords.slice(0, 24)) {
         const chip = el("button", "ng-tag ng-trigger", word);
@@ -2033,7 +2086,6 @@ class GalleryApp {
     actions.append(
       button(this.assetViewer ? "Smaller viewer" : "Larger viewer", () => { this.assetViewer = !this.assetViewer; this.applyAssetViewerMode(); this.renderDetail(); }, "ng-button"),
       button("Download", () => { const a = document.createElement("a"); a.href = asset.download_url; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); }, "ng-button"),
-      button("Open model", () => window.open(asset.url, "_blank", "noopener"), "ng-mini"),
     );
     if (asset.prompt) actions.appendChild(button("Use prompt", () => this.useAssetPrompt(asset), "ng-primary"));
     wrap.appendChild(actions);
@@ -2046,12 +2098,14 @@ class GalleryApp {
       block.appendChild(el("h3", "", "Generation resources"));
       const list = el("div", "ng-resource-list");
       for (const resource of asset.resources) {
-        const label = resource.name || resource.modelVersionId || resource.modelId || "resource";
+        // show the file name, not a raw output-relative path
+        const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : (resource.modelVersionId || resource.modelId || "resource");
+        const matched = this.findLocalResource({ ...resource, name: label });
         const row = el("button", "ng-resource ng-resource-click", "");
         row.type = "button";
-        row.title = `Add ${label} to a stacker`;
-        row.append(el("span", "", label), el("span", "ng-resource-type", resource.type || ""), el("span", "ng-resource-weight", resource.weight != null ? `×${resource.weight}` : ""));
-        row.addEventListener("click", () => this.addAssetResourceToStack(resource));
+        row.title = `Add ${label} to a stacker${matched ? " (installed)" : ""}`;
+        row.append(el("span", "", label), el("span", "ng-resource-type", resource.type || ""), el("span", "ng-resource-weight", resource.weight != null ? `×${resource.weight}` : ""), matched ? el("span", "ng-resource-installed", "installed") : el("span", "", ""));
+        row.addEventListener("click", () => this.addAssetResourceToStack({ ...resource, name: label }));
         list.appendChild(row);
       }
       block.appendChild(list);
@@ -2308,20 +2362,46 @@ class GalleryApp {
     if (Array.isArray(photo.resources) && photo.resources.length) {
       const block = el("div", "ng-prompt-block");
       block.appendChild(el("h3", "", "Generation resources"));
+      if (this.photoResourceLoadingId === String(photo.id)) block.appendChild(el("p", "ng-note", "Loading resource details…"));
       const list = el("div", "ng-resource-list");
       for (const resource of photo.resources) {
-        const label = resource.name || `version ${resource.modelVersionId || ""}` || `model ${resource.modelId || ""}` || "resource";
+        const versionId = String(resource.modelVersionId || "");
+        const resolved = (this.photoResourceDetails || {})[versionId] || {};
+        const resourceType = String(resource.type || "").toLowerCase();
+        const supported = Boolean(resolved.model_id) && ["checkpoint", "lora", "locon", "lycoris"].includes(String(resolved.model_type || resourceType).toLowerCase());
+        const label = resolved.model_name
+          ? `${resolved.model_name}${resolved.version_name ? ` · ${resolved.version_name}` : ""}`
+          : resource.name || (versionId ? `${resource.type || "Model"} · version ${versionId}` : `model ${resource.modelId || ""}`) || "resource";
         const matched = this.findLocalResource(resource);
-        // link back into Discover + Civitai page + add-to-stack
+        if (!supported) {
+          const row = el("div", "ng-resource is-static");
+          const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", versionId ? `v${versionId}` : ""].filter(Boolean).join(" · ");
+          row.append(el("span", "", label), el("small", "", meta));
+          list.appendChild(row);
+          continue;
+        }
+        // link back into Discover: open the exact model + version
         const row = el("button", "ng-resource ng-resource-click", "");
         row.type = "button";
-        row.title = `Find ${label} in Discover`;
-        const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", resource.modelVersionId ? `v${resource.modelVersionId}` : "", resource.modelId ? `m${resource.modelId}` : ""].filter(Boolean).join(" · ");
+        row.title = `Open ${resolved.model_name || label} in Discover`;
+        const meta = [resolved.model_type || resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", versionId ? `v${versionId}` : ""].filter(Boolean).join(" · ");
         row.append(el("span", "", label), el("small", "", meta), el("span", "ng-resource-link", "→ Discover"));
         row.addEventListener("click", () => this.openPhotoResourceInDiscover(resource));
         list.appendChild(row);
       }
       block.appendChild(list);
+      wrap.appendChild(block);
+    } else if (photo.postId || photo.post_id) {
+      const block = el("div", "ng-prompt-block");
+      block.appendChild(el("h3", "", "Generation resources"));
+      block.appendChild(el("p", "ng-note", "Civitai did not provide exact linked resources for this image."));
+      if (photo.baseModel) block.appendChild(button(`Browse ${photo.baseModel} checkpoints`, () => { this.query = ""; this.baseModel = photo.baseModel; this.persist(); this.setView("discover"); }, "ng-button"));
+      wrap.appendChild(block);
+    } else if (photo.baseModel) {
+      const block = el("div", "ng-prompt-block");
+      block.appendChild(el("h3", "", "Generation resources"));
+      block.appendChild(el("p", "ng-note", "Civitai did not provide exact linked resources for this image."));
+      block.appendChild(button(`Browse ${photo.baseModel} checkpoints`, () => { this.query = ""; this.baseModel = photo.baseModel; this.persist(); this.setView("discover"); }, "ng-button"));
       wrap.appendChild(block);
     }
     return wrap;
@@ -2863,42 +2943,106 @@ class GalleryApp {
     }) || null;
   }
 
-  // Fork parity: open a photo's generation resource in Discover.
-  async openPhotoResourceInDiscover(resource) {
-    const name = resource.name || "";
-    // match a local/queued entry by version id first
-    const versionId = String(resource.modelVersionId || "");
-    const local = this.findLocalResource(resource);
-    if (name) { this.query = name; }
-    else if (local?.name) { this.query = local.name; }
-    this.setView("discover");
-    if (name || local?.name) {
-      // search Civitai by name (not just a raw number)
-      if (this.view === "discover") this.loadDiscover(true);
-      this.setStatus(`Searching Discover for ${this.query}`);
-      return;
-    }
-    // No name: resolve Civitai model version -> model id -> search Discover.
-    if (versionId && versionId !== "0") {
-      this.setStatus(`Resolving Civitai version ${versionId}…`);
+  // Fork parity: resolve + cache photo resource names, then open the exact model.
+  async loadPhotoResourceDetails(photo) {
+    const photoId = String(photo?.id || "");
+    let resources = Array.isArray(photo?.resources) ? photo.resources : [];
+    if (!resources.length && (photo?.postId || photo?.post_id)) {
+      const postId = String(photo.postId || photo.post_id);
+      this.photoResourceLoadingId = photoId;
+      this.renderDetail();
       try {
-        const data = await getJson(`/illustrious/gallery/model-version?id=${encodeURIComponent(versionId)}`);
-        const modelName = data.model?.name || data.version?.name || "";
-        const modelId = String(data.modelId || data.version?.modelId || "");
-        // prefer exact model by name; fall back to version name; Civitai isn't queried by version number
-        this.query = modelName || data.version?.name || versionId;
-        if (modelId && this.view === "discover") { /* Discover searches Civitai; query by name */ }
-        if (this.view === "discover") this.loadDiscover(true);
-        this.setStatus(`Searching Discover for ${this.query}`);
-      } catch (error) {
-        this.query = versionId;
-        if (this.view === "discover") this.loadDiscover(true);
-        this.setStatus(`Could not resolve version ${versionId}; searching by id`, true);
+        const linked = await getJson(`/illustrious/gallery/post-resources?post_id=${encodeURIComponent(postId)}`);
+        if (Array.isArray(linked?.resources) && linked.resources.length) {
+          photo.resources = linked.resources;
+          resources = photo.resources;
+        }
+      } catch { /* keep whatever we have */ }
+    }
+    const missing = resources
+      .map((item) => String(item?.modelVersionId || ""))
+      .filter((id) => /^\d+$/.test(id) && !(this.photoResourceDetails || {})[id]);
+    if (!missing.length) {
+      if (String(this.selected.photo?.id || "") === photoId && this.photoResourceLoadingId === photoId) {
+        this.photoResourceLoadingId = "";
+        this.renderDetail();
       }
       return;
     }
-    // last resort: model id number
-    if (resource.modelId) { this.query = String(resource.modelId); if (this.view === "discover") this.loadDiscover(true); }
+    this.photoResourceLoadingId = photoId;
+    this.renderDetail();
+    await Promise.all(missing.map(async (id) => {
+      try {
+        const data = await getJson(`/illustrious/gallery/photo-resource?id=${encodeURIComponent(id)}`);
+        if (data?.resource) this.photoResourceDetails[id] = data.resource;
+      } catch { /* leave unresolved; numbers-only label remains */ }
+    }));
+    if (String(this.selected.photo?.id || "") === photoId) {
+      this.photoResourceLoadingId = "";
+      this.renderDetail();
+    }
+  }
+
+  selectPhoto(photo) {
+    this.selected.photo = photo;
+    this.renderResults();
+    this.renderDetail();
+    if (photo) void this.loadPhotoResourceDetails(photo);
+  }
+
+  // Fork parity: open a photo's generation resource in Discover (exact model).
+  async openPhotoResourceInDiscover(resource) {
+    const versionId = String(resource.modelVersionId || "");
+    let resolved = (this.photoResourceDetails || {})[versionId];
+    if (!resolved && /^\d+$/.test(versionId)) {
+      this.setStatus(`Resolving Civitai version ${versionId}…`);
+      try {
+        const data = await getJson(`/illustrious/gallery/photo-resource?id=${encodeURIComponent(versionId)}`);
+        if (data?.resource) {
+          resolved = data.resource;
+          this.photoResourceDetails[versionId] = resolved;
+        }
+      } catch { /* fall through to name search */ }
+    }
+    if (!resolved?.model_id) {
+      // No exact model: fall back to a Discover name search (never a raw number).
+      const name = resource.name || resolved?.model_name || "";
+      const local = this.findLocalResource(resource);
+      this.query = name || local?.name || resolved?.model_name || "";
+      this.setView("discover");
+      if (this.query && this.view === "discover") this.loadDiscover(true);
+      this.setStatus(this.query ? `Searching Discover for ${this.query}` : "Civitai did not provide a model for this resource", !this.query);
+      return;
+    }
+    // Open the exact model + version in Discover.
+    this.setStatus(`Opening ${resolved.model_name || resolved.model_id} in Discover…`);
+    try {
+      const data = await getJson(`/illustrious/gallery/model-version?id=${encodeURIComponent(versionId)}`);
+      const model = data?.model;
+      if (!model?.id) throw new Error("Model not found");
+      const versions = Array.isArray(model.modelVersions) ? model.modelVersions : [];
+      const index = Math.max(0, versions.findIndex((v) => String(v.id) === String(resolved.version_id || versionId)));
+      this.viewQueries = this.viewQueries || {};
+      this.query = "";
+      this.setView("discover");
+      this.kind = /checkpoint/i.test(String(resolved.model_type || "")) ? "checkpoints" : this.kind === "unet" ? "unet" : "loras";
+      this.discoverItems = [model];
+      this.discoverCursor = "";
+      this.selected.model = model;
+      this.selected.favorite = null;
+      this.selected.local = null;
+      this.versionIndex = index;
+      this.fileIndex = 0;
+      this.persist();
+      this.render();
+      this.setStatus(`Opened ${resolved.model_name || model.name} in Discover`);
+    } catch {
+      const name = resource.name || resolved.model_name || "";
+      this.query = name;
+      this.setView("discover");
+      if (this.view === "discover") this.loadDiscover(true);
+      this.setStatus(name ? `Searching Discover for ${name}` : "Could not open model in Discover", !name);
+    }
   }
 
   addPhotoResources(photo) {
@@ -3156,6 +3300,10 @@ function ensureStyle() {
     .ng-detail-media { position:relative; height:320px; margin:14px; overflow:hidden; border:1px solid #333d49; border-radius:9px; background:radial-gradient(circle at 50% 35%,#3c5266,#1c2633 62%,#11151b); }
     .ng-detail-media img, .ng-detail-media video { width:100%; height:100%; object-fit:contain; display:block; background:#0c1015; }
     .ng-gallery-hero { flex:1 1 auto; min-height:0; display:flex; }
+    .ng-gallery-nav { position:absolute; top:50%; transform:translateY(-50%); width:30px; height:44px; border:1px solid #637181; border-radius:7px; background:#111820cc; color:#fff; font-size:18px; cursor:pointer; z-index:3; }
+    .ng-gallery-nav.prev { left:8px; }
+    .ng-gallery-nav.next { right:8px; }
+    .ng-gallery-count { position:absolute; bottom:8px; right:10px; z-index:3; padding:2px 7px; border-radius:5px; background:#0b0e13cc; color:#dbe4ef; font-size:10px; }
     .ng-gallery-strip { display:flex; gap:5px; overflow-x:auto; padding:4px 0; flex:0 0 auto; }
     .ng-gallery-strip::-webkit-scrollbar { height:6px; }
     .ng-gallery-thumb { flex:0 0 56px; width:56px; height:56px; padding:0; border:1px solid #3a4452; border-radius:5px; background:#0c1015; cursor:pointer; overflow:hidden; }
@@ -3176,11 +3324,16 @@ function ensureStyle() {
     .ng-download-box { display:flex; gap:8px; padding:0 15px 14px; }
     .ng-download-box > * { flex:1; }
     .ng-trigger-block, .ng-prompt-block { padding:0 15px 12px; }
+    .ng-trigger-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .ng-resource.is-static { cursor:default; opacity:.85; }
+    .ng-resource-installed { color:#7fd6a4; font-size:10px; }
+    .ng-resource-link { align-self:flex-end; color:#66a8ff; font-size:10px; white-space:nowrap; }
     .ng-trigger-block h3, .ng-prompt-block h3 { margin:0 0 7px; color:#cbd6e3; font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
     .ng-prompt { margin:0; padding:10px; max-height:220px; overflow:auto; border:1px solid #333d49; border-radius:7px; background:#121820; color:#c7d2df; font-size:10px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
     .ng-photo-actions { display:flex; gap:6px; flex-wrap:wrap; padding:0 15px 14px; }
     .ng-photo-actions > * { flex:1 1 45%; }
     .ng-resource-list { display:flex; flex-direction:column; gap:6px; }
+    button.ng-resource { width:100%; text-align:left; cursor:pointer; }
     .ng-resource { display:flex; flex-direction:column; gap:2px; padding:7px 9px; border:1px solid #333d49; border-radius:6px; background:#1b2028; }
     .ng-resource span { font-size:10px; color:#d5deeb; overflow-wrap:anywhere; }
     .ng-resource small { color:#95a1af; font-size:9px; }
@@ -3215,7 +3368,11 @@ function ensureStyle() {
     .ng-favorite-controls { display:flex; flex-direction:column; gap:8px; padding:0 15px 14px; }
     .ng-toast { position:fixed; left:50%; bottom:34px; transform:translateX(-50%) translateY(14px); max-width:min(560px,90vw); padding:10px 14px; border:1px solid #6a3b3b; border-radius:8px; background:#2a1717e8; color:#ffb4b4; font-size:12px; opacity:0; pointer-events:none; transition:opacity .15s,transform .15s; }
     .ng-toast.visible { opacity:1; transform:translateX(-50%) translateY(0); }
-    @media(max-width:1100px) { .ng-content { grid-template-columns:190px minmax(0,1fr); } .ng-detail { display:none; } }
+    @media(max-width:1100px) {
+      .ng-content { grid-template-columns:190px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; }
+      .ng-detail { border-left:0; border-top:1px solid #303844; min-height:420px; max-height:60vh; grid-column:1 / -1; grid-row:2; }
+      .ng-results { max-height:none; }
+    }
     @media(max-width:760px) { .ng-overlay { padding:0; } .ng-app { border-radius:0; } .ng-content { grid-template-columns:1fr; } .ng-sidebar { display:none; } .ng-brand { min-width:0; } .ng-tab span { display:none; } }
   `;
   document.head.appendChild(style);
