@@ -52,6 +52,13 @@ The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecar
 
 ## Screenshots
 
+### Node Gallery overlay (the built-in Civitai browser + library manager)
+
+![Discover Civitai models with installed badges](img/gallery-overlay-discover.png)
+![Local library with installed model detail, Civitai match and trigger words](img/gallery-overlay-detail.png)
+
+### Nodes and example workflows
+
 ![App Mode checkpoint panel with preview](img/app-mode-checkpoint.png)
 ![App Mode LoRA gallery with stacked LoRAs](img/app-mode-lora-gallery.png)
 ![LoRA gallery grid on the canvas](img/lora-gallery-grid.png)

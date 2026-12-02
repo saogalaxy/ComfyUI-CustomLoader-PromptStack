@@ -16,7 +16,13 @@ The Node Gallery overlay is the heart of the pack. Six tabs, one place:
 - **Downloads** — queue files from any Civitai page straight into the correct model folder and subfolder tree (no more `1xl/1xl` duplicates, no absolute-path guessing). Civitai exposes no personal download history, so the queue is tracked locally by the pack.
 - **Settings** — API key, folders, sidebar/button visibility.
 
-Every card shows **installed badges**, so you instantly know what you already own. Bulk select/move/delete keeps big libraries tidy. It reads the sidecars you already have (`model.json`, `.api_info.json`, `.cm-info.json`) — nothing to re-tag.
+![Node Gallery overlay: Discover Civitai models with installed badges](https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/img/gallery-overlay-discover.png)
+
+Every card shows **installed badges**, so you instantly know what you already own. Favorite Civitai entries into folders, and open any installed model for the full detail view — preview, activation text, the exact Civitai model + version match, and one-click **Add to stack**:
+
+![Local library detail: preview, Civitai match, trigger words, add to stack](https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/img/gallery-overlay-detail.png)
+
+Bulk select/move/delete keeps big libraries tidy. It reads the sidecars you already have (`model.json`, `.api_info.json`, `.cm-info.json`) — nothing to re-tag.
 
 ## 2. LoRAs that remember their own trigger words
 
@@ -36,13 +42,14 @@ Trigger-word handling follows the **Illustrious** sidecar conventions (`activati
 
 ---
 
-**Screenshots to attach (all in the repo under `img/`):**
+**Screenshots referenced in the body (all in the repo under `img/`, embedded via raw URLs):**
 
-1. `img/example-06-full-stacker.png` — hero shot: the Full Stack node wired end to end
+1. `img/example-06-full-stacker.png` — hero shot + article cover: the Full Stack node wired end to end
 2. `img/example-06-full-stacker-app.png` — the same workflow in App Mode
-3. `img/example-03-lora-gallery.png` — LoRA Gallery stack on the canvas
-4. `img/example-04-prompt-stack.png` — prompt stack (or `img/` App Mode checkpoint panel)
-5. `img/example-01-checkpoint-loader.png` — checkpoint preview + info panel
-6. `banner.png` — pack branding (optional cover)
+3. `img/gallery-overlay-discover.png` — Node Gallery overlay: Discover with installed badges
+4. `img/gallery-overlay-detail.png` — Local library detail pane
+5. `img/example-03-lora-gallery.png` — LoRA Gallery stack on the canvas
+6. `img/example-04-prompt-stack.png` — prompt stack with pos/neg
+7. `img/example-01-checkpoint-loader.png` — checkpoint preview + info panel
 
-**Posting:** civitai.com → Create (＋) → Article → paste title + body, upload the screenshots in order, tag it `comfyui`, `workflow`, `tutorial`, `lora`, `illustrious`. Publish.
+**Posting:** civitai.com → Create (＋) → Article → paste title + body, tag it `comfyui`, `workflow`, `tutorial`, `lora`, `illustrious`. Publish. (Or update the existing draft #40389 via the API.)
