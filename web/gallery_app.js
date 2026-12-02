@@ -1973,8 +1973,11 @@ class GalleryApp {
         await this.loadLocal(true);
         this.setStatus(`Moved to ${data.dest_dir || data.dest_folder || "folder"}`);
       } catch (error) { moveStatus.textContent = String(error?.message || error); this.setStatus(String(error?.message || error), true); }
-    }, "ng-primary");
-    movePanel.append(el("label", "ng-field-label", "Move to folder"), moveTree, moveSub, moveRoot, moveTarget, moveGo, moveStatus);
+    }, "ng-primary ng-btn-slim");
+    const moveCancel = button("Cancel", () => { movePanel.hidden = true; moveStatus.textContent = ""; }, "ng-mini ng-btn-slim");
+    const moveActions = el("div", "ng-download-actions");
+    moveActions.append(moveGo, moveCancel);
+    movePanel.append(el("hr", "ng-divider"), el("label", "ng-field-label", "Move to folder"), moveTree, moveSub, moveRoot, moveTarget, moveActions, moveStatus);
     updateTarget();
     wrap.appendChild(movePanel);
     wrap.appendChild(links);
@@ -2185,7 +2188,7 @@ class GalleryApp {
   }
 
   moveAsset(asset) {
-    const wrap = el("div", "ng-move-panel");
+    const wrap = el("div", "ng-move-panel ng-section");
     const sub = el("input", "ng-input ng-mini-input");
     sub.type = "text"; sub.placeholder = "destination folder (relative to output), blank = root"; sub.value = asset.folder || "";
     const tree = this.buildAssetFolderTree();
@@ -2194,8 +2197,14 @@ class GalleryApp {
         const data = await postJson("/illustrious/gallery/assets/move", { name: asset.relative_path, dest_folder: sub.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") });
         this.selected.asset = null; await this.loadAssets(true); this.setStatus(`Moved to ${data.dest_folder || "root"}`);
       } catch (error) { this.setStatus(String(error?.message || error), true); }
-    }, "ng-primary");
-    wrap.append(el("label", "ng-field-label", "Move to folder"), tree, sub, go);
+    }, "ng-primary ng-btn-slim");
+    const cancel = button("Cancel", () => {
+      const existing = this.detail?.querySelector(".ng-move-panel");
+      if (existing) existing.remove();
+    }, "ng-mini ng-btn-slim");
+    const moveActions = el("div", "ng-download-actions");
+    moveActions.append(go, cancel);
+    wrap.append(el("hr", "ng-divider"), el("label", "ng-field-label", "Move to folder"), tree, sub, moveActions);
     const existing = this.detail?.querySelector(".ng-move-panel");
     if (existing) existing.replaceWith(wrap); else this.detail?.appendChild(wrap);
     wrap.hidden = false;
@@ -2399,18 +2408,22 @@ class GalleryApp {
 
   renderMiniPromptStack() {
     // Mini prompt stacker: shows the canvas prompt stack so Use prompt visibly fills it in.
-    const panel = el("div", "ng-stack-panel");
     const target = this.promptTargetNode();
     const stack = Array.isArray(target?.__illPromptStack) ? target.__illPromptStack : [];
-    panel.appendChild(el("div", "ng-stack-head", `Prompt stack · ${stack.filter((item) => item?.on !== false).length} enabled`));
+    const headText = `Prompt stack · ${stack.filter((item) => item?.on !== false).length} enabled`;
     if (!target) {
+      const panel = el("div", "ng-stack-panel");
+      panel.appendChild(el("div", "ng-stack-head", headText));
       panel.appendChild(el("div", "ng-note", "Add an Illustrious Prompt Stacker or Combined Stack Builder to use prompts."));
       return panel;
     }
     if (!stack.length) {
+      const panel = el("div", "ng-stack-panel");
+      panel.appendChild(el("div", "ng-stack-head", headText));
       panel.appendChild(el("div", "ng-note", "No prompts stacked yet. Use prompt adds this photo's prompt here."));
       return panel;
     }
+    const { panel, body: promptSectionBody } = this.stackSection(headText);
     const api = window.__illPromptStackAPI;
     const write = () => {
       try {
@@ -2448,7 +2461,7 @@ class GalleryApp {
       order.append(up, down);
       row.appendChild(order);
       row.appendChild(button("×", () => { stack.splice(index, 1); write(); this.renderDetail(); }, "ng-mini"));
-      panel.appendChild(row);
+      promptSectionBody.appendChild(row);
     });
     return panel;
   }
@@ -2769,15 +2782,35 @@ class GalleryApp {
     return wrap;
   }
 
-  renderStackPanel(emptyOnly = false) {
+  // Collapsible mini-stacker section shell (head toggle + body).
+  stackSection(title) {
     const panel = el("div", "ng-stack-panel");
+    const head = el("button", "ng-stack-head ng-stack-toggle", "");
+    head.type = "button";
+    const label = el("span", "", title);
+    const caret = el("span", "ng-stack-caret", "▾");
+    head.append(label, caret);
+    head.title = "Collapse section";
+    const body = el("div", "ng-stack-body");
+    head.addEventListener("click", () => {
+      body.hidden = !body.hidden;
+      caret.textContent = body.hidden ? "▸" : "▾";
+      head.title = body.hidden ? "Expand section" : "Collapse section";
+    });
+    panel.append(head, body);
+    return { panel, body };
+  }
+
+  renderStackPanel(emptyOnly = false) {
     const stack = this.stackForNode();
-    const head = el("div", "ng-stack-head", `Live LoRA stack · ${stack.filter((item) => item.on !== false).length} enabled`);
-    panel.appendChild(head);
+    const headText = `Live LoRA stack · ${stack.filter((item) => item.on !== false).length} enabled`;
     if (!stack.length) {
+      const panel = el("div", "ng-stack-panel");
+      panel.appendChild(el("div", "ng-stack-head", headText));
       panel.appendChild(el("div", "ng-note", emptyOnly ? "Add LoRAs to this stack from the LoRA tab." : "No LoRAs stacked yet."));
       return panel;
     }
+    const { panel, body: sectionBody } = this.stackSection(headText);
     stack.forEach((item, index) => {
       const row = el("div", "ng-stack-row ng-stack-row-edit");
       const enabled = el("input");
@@ -2837,10 +2870,10 @@ class GalleryApp {
         window.__illGalleryAPI?.removeStackItem?.(this.stackNode(), item.name);
         this.renderDetail();
       }, "ng-mini"));
-      panel.appendChild(row);
+      sectionBody.appendChild(row);
       const trigPanel = this.renderLoRaTriggerEditor(item);
       trigPanel.hidden = true;
-      panel.appendChild(trigPanel);
+      sectionBody.appendChild(trigPanel);
     });
     return panel;
   }
@@ -3966,6 +3999,11 @@ function ensureStyle() {
     .ng-folder-row:hover .ng-folder { color:#fff; }
     .ill-folder-expand:hover { background:#28313d; color:#fff; }
     .ng-stack-row .ng-mini:hover { background:#2e3844; border-color:#5a6b84; color:#fff; }
+    /* Slim buttons, section dividers, collapsible move panels. */
+    .ng-btn-slim { padding:5px 12px !important; font-size:11px !important; font-weight:600 !important; line-height:1.2 !important; }
+    hr.ng-divider { border:0; border-top:1px solid #29313b; margin:10px 15px 0; }
+    .ng-move-panel.ng-section { padding-bottom:12px; }
+    .ng-move-panel[hidden] { display:none; }
     .ng-more { display:block; margin:14px auto 0; padding:9px 16px; font-size:11px; }
     .ng-detail { min-width:0; min-height:0; overflow:hidden; border-left:1px solid #303844; background:#171b22; }
     .ng-detail-scroll { height:100%; overflow:auto; padding-bottom:18px; }
@@ -4054,6 +4092,10 @@ function ensureStyle() {
     .ng-resource small { color:#95a1af; font-size:9px; }
     .ng-stack-panel { margin:0 15px 14px; border:1px solid #343d49; border-radius:8px; overflow:hidden; }
     .ng-stack-head { padding:9px 11px; border-bottom:1px solid #343d49; background:#202630; font-size:11px; font-weight:700; }
+    button.ng-stack-head { display:flex; justify-content:space-between; align-items:center; width:100%; cursor:pointer; font:inherit; color:inherit; text-align:left; border:0; border-bottom:1px solid #343d49; border-radius:0; }
+    button.ng-stack-head:hover { background:#273041; }
+    .ng-stack-caret { color:#8aa0b8; font-size:10px; }
+    .ng-stack-body[hidden] { display:none; }
     .ng-stack-row { display:flex; align-items:center; gap:7px; padding:8px 10px; border-bottom:1px solid #2e3540; }
     .ng-stack-row:last-child { border-bottom:0; }
     .ng-stack-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }

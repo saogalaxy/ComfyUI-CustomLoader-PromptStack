@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import queue
+import random
 import re
 import subprocess
 import sys
@@ -1584,31 +1586,13 @@ async def assets_move_api(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
-    root = _assets_root()
-    rel = str(body.get("name") or body.get("relative_path") or "").replace("\\", "/").lstrip("/")
-    src = os.path.abspath(os.path.join(root, rel))
-    if not _path_inside(root, src) or not os.path.isfile(src):
-        return web.json_response({"success": False, "error": "Asset not found"}, status=404)
-    dest_folder = _safe_subfolder(body.get("dest_folder") or body.get("folder") or "")
-    dest_dir = os.path.abspath(os.path.join(root, dest_folder))
-    if not _path_inside(root, dest_dir):
-        return web.json_response({"success": False, "error": "Destination outside output folder"}, status=400)
-    try:
-        os.makedirs(dest_dir, exist_ok=True)
-    except OSError as exc:
-        return web.json_response({"success": False, "error": str(exc)}, status=500)
-    dst = os.path.join(dest_dir, os.path.basename(src))
-    if os.path.abspath(dst) == src:
-        return web.json_response({"success": True, "message": "Already in that folder", "relative_path": rel})
-    if os.path.exists(dst):
-        return web.json_response({"success": False, "error": "A file with that name already exists in the destination"}, status=409)
-    import shutil
-    try:
-        shutil.move(src, dst)
-    except OSError as exc:
-        return web.json_response({"success": False, "error": str(exc)}, status=500)
-    new_rel = os.path.relpath(dst, root).replace("\\", "/")
-    return web.json_response({"success": True, "relative_path": new_rel, "dest_folder": dest_folder})
+    ok, error, data = _move_asset(
+        str(body.get("name") or body.get("relative_path") or ""),
+        str(body.get("dest_folder") or body.get("folder") or ""),
+    )
+    if not ok:
+        return web.json_response({"success": False, "error": error}, status=400)
+    return web.json_response({"success": True, **data})
 
 
 async def assets_delete_api(request: web.Request) -> web.Response:
@@ -1616,16 +1600,48 @@ async def assets_delete_api(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
-    root = _assets_root()
-    rel = str(body.get("name") or body.get("relative_path") or "").replace("\\", "/").lstrip("/")
-    target = os.path.abspath(os.path.join(root, rel))
-    if not _path_inside(root, target) or not os.path.isfile(target):
-        return web.json_response({"success": False, "error": "Asset not found"}, status=404)
+    ok, error, name = _delete_asset(str(body.get("name") or body.get("relative_path") or ""))
+    if not ok:
+        return web.json_response({"success": False, "error": error}, status=400)
+    return web.json_response({"success": True, "removed": name})
+
+
+async def assets_bulk_delete_api(request: web.Request) -> web.Response:
     try:
-        os.remove(target)
-    except OSError as exc:
-        return web.json_response({"success": False, "error": str(exc)}, status=500)
-    return web.json_response({"success": True, "removed": os.path.basename(target)})
+        body = await request.json()
+    except Exception:
+        body = {}
+    names = body.get("names") if isinstance(body.get("names"), list) else []
+    names = [str(n).replace("\\", "/").lstrip("/") for n in names if str(n or "").strip()]
+    if not names:
+        return web.json_response({"success": False, "error": "No asset names given"}, status=400)
+    removed, failed = [], []
+    for rel in names[:1000]:
+        ok, error, name = _delete_asset(rel)
+        if ok:
+            removed.append(name or rel)
+        else:
+            failed.append({"name": rel, "error": error})
+    return web.json_response({"success": True, "removed": removed, "failed": failed})
+
+
+async def assets_bulk_move_api(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    names = body.get("names") if isinstance(body.get("names"), list) else []
+    names = [str(n).replace("\\", "/").lstrip("/") for n in names if str(n or "").strip()]
+    if not names:
+        return web.json_response({"success": False, "error": "No asset names given"}, status=400)
+    moved, failed = [], []
+    for rel in names[:1000]:
+        ok, error, data = _move_asset(rel, str(body.get("dest_folder") or body.get("folder") or ""))
+        if ok:
+            moved.append(data.get("relative_path") or rel)
+        else:
+            failed.append({"name": rel, "error": error})
+    return web.json_response({"success": True, "moved": moved, "failed": failed})
 
 
 def _path_inside(root: str, target: str) -> bool:
@@ -1637,56 +1653,107 @@ def _path_inside(root: str, target: str) -> bool:
         return False
 
 
-async def local_move_api(request: web.Request) -> web.Response:
-    """Move a local model file (+ sidecars/previews) to another folder."""
+_SIDECAR_SUFFIXES = (".civitai.info", ".api_info.json", ".cm-info.json", ".json", ".txt",
+                     ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
+                     ".preview.jpg", ".preview.jpeg", ".preview.png", ".preview.webp",
+                     ".preview.gif", ".preview.bmp")
+
+
+def _delete_local_file(kind: str, name: str) -> tuple[bool, str, list[str]]:
+    """Delete a model file + sidecars. Returns (ok, message, removed)."""
     try:
-        body = await request.json()
+        path = resolve_model_path(kind, name)
+    except Exception as exc:
+        return False, str(exc), []
+    if not path or not os.path.isfile(path):
+        return False, "Model file not found", []
+    try:
+        roots = [os.path.normcase(os.path.realpath(os.path.abspath(p))) for p in folder_paths.get_folder_paths(kind)]
     except Exception:
-        body = {}
-    kind = _folder_kind(str(body.get("kind") or request.query.get("kind") or "loras"))
-    name = str(body.get("name") or request.query.get("name") or "")
-    if not name:
-        return web.json_response({"success": False, "error": "Missing model name"}, status=400)
+        roots = []
+    abspath = os.path.abspath(path)
+    norm_target = os.path.normcase(os.path.realpath(abspath))
+    inside = any(_path_inside(root, norm_target) for root in roots if os.path.exists(root))
+    if roots and not inside:
+        return False, "Refusing to delete outside a model folder", []
+    base = os.path.splitext(abspath)[0]
+    removed = []
+    try:
+        os.remove(abspath)
+        removed.append(os.path.basename(abspath))
+    except OSError as exc:
+        return False, str(exc), removed
+    for suffix in _SIDECAR_SUFFIXES:
+        candidate = base + suffix
+        try:
+            if os.path.isfile(candidate):
+                os.remove(candidate)
+                removed.append(os.path.basename(candidate))
+        except OSError:
+            pass
+    try:
+        folder_paths.get_filename_list(kind)
+    except Exception:
+        pass
+    return True, "", removed
+
+
+def _move_local_file(kind: str, name: str, dest_folder: str = "", dest_root_req: str = "",
+                     dest_kind: str = "", new_name: str = "") -> tuple[bool, str, dict[str, Any]]:
+    """Move (+ optionally rename) a model file + sidecars. Returns (ok, error, data)."""
     try:
         src = resolve_model_path(kind, name)
     except Exception as exc:
-        return web.json_response({"success": False, "error": str(exc)}, status=400)
+        return False, str(exc), {}
     if not src or not os.path.isfile(src):
-        return web.json_response({"success": False, "error": "Model file not found"}, status=404)
+        return False, "Model file not found", {}
     src = os.path.abspath(src)
-    # known roots (registered model folders + configured download dirs)
     try:
         known_roots = [os.path.normcase(os.path.realpath(os.path.abspath(p))) for p in folder_paths.get_folder_paths(kind)]
     except Exception:
         known_roots = []
     src_norm = os.path.normcase(os.path.realpath(src))
     src_root = next((r for r in known_roots if _path_inside(r, src_norm)), os.path.dirname(src))
-    # chosen destination root (existing dir) or the model's current root
-    dest_root_req = str(body.get("dest_root") or body.get("target_root") or body.get("root") or "").strip()
+    dest_kind = _folder_kind(dest_kind) if dest_kind else kind
+    try:
+        dest_known = [os.path.normcase(os.path.realpath(os.path.abspath(p))) for p in folder_paths.get_folder_paths(dest_kind)]
+    except Exception:
+        dest_known = []
     if dest_root_req:
-        candidate = os.path.abspath(os.path.expanduser(dest_root_req))
+        candidate = os.path.abspath(os.path.expanduser(dest_root_req.strip()))
         if not os.path.isdir(candidate):
-            return web.json_response({"success": False, "error": "Destination root is not a directory"}, status=400)
+            return False, "Destination root is not a directory", {}
         dest_root = candidate
     else:
-        dest_root = src_root
+        # Default: stay where the file already is (same kind), or the dest
+        # kind's default root when moving across kinds.
+        dest_root = _folder_for(dest_kind) if dest_kind != kind else src_root
     dest_root_norm = os.path.normcase(os.path.realpath(os.path.abspath(dest_root)))
-    dest_folder = _safe_subfolder(body.get("dest_folder") or body.get("subfolder") or body.get("folder") or "")
+    dest_folder = _safe_subfolder(dest_folder)
     dest_dir = os.path.abspath(os.path.join(dest_root, dest_folder))
     if not _path_inside(os.path.abspath(dest_root), dest_dir):
-        return web.json_response({"success": False, "error": "Destination must remain inside the model root"}, status=400)
-    # safe: must move into a known model root (or a chosen existing dir we allow + register)
-    if known_roots and not any(_path_inside(r, os.path.normcase(os.path.realpath(dest_dir))) for r in known_roots + [dest_root_norm]):
-        return web.json_response({"success": False, "error": "Destination is outside registered model folders"}, status=403)
+        return False, "Destination must remain inside the model root", {}
+    if dest_known and not any(_path_inside(r, os.path.normcase(os.path.realpath(dest_dir))) for r in dest_known + [dest_root_norm]):
+        return False, "Destination is outside registered model folders", {}
     try:
         os.makedirs(dest_dir, exist_ok=True)
     except OSError as exc:
-        return web.json_response({"success": False, "error": str(exc)}, status=500)
-    dst = os.path.join(dest_dir, os.path.basename(src))
-    if os.path.normcase(os.path.realpath(dst)) == src_norm:
-        return web.json_response({"success": True, "moved": [], "message": "Already in that folder", "kind": kind, "name": name, "relative_path": name})
+        return False, str(exc), {}
+    filename = os.path.basename(src)
+    if new_name:
+        cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", str(new_name).strip()).strip(" .")
+        if not cleaned:
+            return False, "Invalid file name", {}
+        src_ext = os.path.splitext(filename)[1].lower()
+        root_part, ext = os.path.splitext(cleaned)
+        if ext.lower() != src_ext:
+            cleaned = (root_part or os.path.splitext(filename)[0]) + src_ext
+        filename = cleaned[:180]
+    dst = os.path.join(dest_dir, filename)
+    if os.path.normcase(os.path.realpath(dst)) == src_norm and not new_name:
+        return True, "Already in that folder", {"moved": [], "kind": dest_kind, "name": name, "relative_path": name}
     if os.path.exists(dst):
-        return web.json_response({"success": False, "error": "A file with that name already exists in the destination"}, status=409)
+        return False, "A file with that name already exists in the destination", {}
     base = os.path.splitext(src)[0]
     moved = []
     import shutil
@@ -1694,23 +1761,17 @@ async def local_move_api(request: web.Request) -> web.Response:
         shutil.move(src, dst)
         moved.append(os.path.basename(src))
     except OSError as exc:
-        return web.json_response({"success": False, "error": str(exc)}, status=500)
-    # move matching sidecars + previews
-    sidecar_suffixes = (".civitai.info", ".api_info.json", ".cm-info.json", ".json", ".txt",
-                        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
-                        ".preview.jpg", ".preview.jpeg", ".preview.png", ".preview.webp",
-                        ".preview.gif", ".preview.bmp")
-    for suffix in sidecar_suffixes:
+        return False, str(exc), {}
+    dst_base = os.path.splitext(dst)[0]
+    for suffix in _SIDECAR_SUFFIXES:
         candidate = base + suffix
         if not os.path.isfile(candidate):
             continue
-        target_sidecar = os.path.join(dest_dir, os.path.basename(candidate))
         try:
-            shutil.move(candidate, target_sidecar)
+            shutil.move(candidate, dst_base + suffix)
             moved.append(os.path.basename(candidate))
         except OSError:
             pass
-    # numbered gallery stem_0.jpg etc
     stem = os.path.splitext(os.path.basename(src))[0]
     parent = os.path.dirname(base)
     for i in range(0, 8):
@@ -1722,29 +1783,165 @@ async def local_move_api(request: web.Request) -> web.Response:
                     moved.append(os.path.basename(candidate))
                 except OSError:
                     pass
-    # register dest root so it appears in Local + can be deleted/moved
     try:
         add_path = getattr(folder_paths, "add_model_folder_path", None)
-        if callable(add_path) and dest_root_norm not in known_roots:
-            add_path(kind, os.path.abspath(dest_root), is_default=False)
+        if callable(add_path) and dest_root_norm not in (known_roots + dest_known):
+            add_path(dest_kind, os.path.abspath(dest_root), is_default=False)
     except Exception:
         pass
+    for refresh_kind in {kind, dest_kind}:
+        try:
+            folder_paths.get_filename_list(refresh_kind)
+        except Exception:
+            pass
     try:
-        folder_paths.get_filename_list(kind)
+        new_name_rel = os.path.relpath(dst, os.path.abspath(dest_root)).replace("\\", "/")
     except Exception:
-        pass
-    # relative path of new location within its root
-    rel_base = src_root if os.path.normcase(os.path.realpath(os.path.abspath(dest_root))) == os.path.normcase(os.path.realpath(os.path.abspath(src_root))) else dest_root_norm
+        new_name_rel = os.path.basename(dst)
+    return True, "", {"moved": moved, "kind": dest_kind, "name": new_name_rel,
+                      "dest_dir": dest_dir, "dest_folder": dest_folder, "relative_path": new_name_rel}
+
+
+def _delete_asset(rel: str) -> tuple[bool, str, str]:
+    root = _assets_root()
+    rel = str(rel or "").replace("\\", "/").lstrip("/")
+    target = os.path.abspath(os.path.join(root, rel))
+    if not _path_inside(root, target) or not os.path.isfile(target):
+        return False, "Asset not found", ""
     try:
-        new_name = os.path.relpath(dst, os.path.abspath(dest_root)).replace("\\", "/")
+        os.remove(target)
+    except OSError as exc:
+        return False, str(exc), ""
+    return True, "", os.path.basename(target)
+
+
+def _move_asset(rel: str, dest_folder: str) -> tuple[bool, str, dict[str, str]]:
+    import shutil
+    root = _assets_root()
+    rel = str(rel or "").replace("\\", "/").lstrip("/")
+    src = os.path.abspath(os.path.join(root, rel))
+    if not _path_inside(root, src) or not os.path.isfile(src):
+        return False, "Asset not found", {}
+    dest_folder = _safe_subfolder(dest_folder)
+    dest_dir = os.path.abspath(os.path.join(root, dest_folder))
+    if not _path_inside(root, dest_dir):
+        return False, "Destination outside output folder", {}
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+    except OSError as exc:
+        return False, str(exc), {}
+    dst = os.path.join(dest_dir, os.path.basename(src))
+    if os.path.abspath(dst) == src:
+        return True, "Already in that folder", {"relative_path": rel}
+    if os.path.exists(dst):
+        return False, "A file with that name already exists in the destination", {}
+    try:
+        shutil.move(src, dst)
+    except OSError as exc:
+        return False, str(exc), {}
+    return True, "", {"relative_path": os.path.relpath(dst, root).replace("\\", "/"), "dest_folder": dest_folder}
+
+
+async def local_move_api(request: web.Request) -> web.Response:
+    """Move (+ optionally rename) a local model file (+ sidecars/previews)."""
+    try:
+        body = await request.json()
     except Exception:
-        new_name = os.path.basename(dst)
-    return web.json_response({"success": True, "moved": moved, "kind": kind, "name": new_name,
-                              "dest_dir": dest_dir, "dest_folder": dest_folder, "relative_path": new_name})
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or request.query.get("kind") or "loras"))
+    name = str(body.get("name") or request.query.get("name") or "")
+    if not name:
+        return web.json_response({"success": False, "error": "Missing model name"}, status=400)
+    ok, error, data = _move_local_file(
+        kind, name,
+        dest_folder=str(body.get("dest_folder") or body.get("subfolder") or body.get("folder") or ""),
+        dest_root_req=str(body.get("dest_root") or body.get("target_root") or body.get("root") or ""),
+        dest_kind=str(body.get("dest_kind") or body.get("dest_type") or ""),
+        new_name=str(body.get("new_name") or body.get("filename") or ""),
+    )
+    if not ok:
+        return web.json_response({"success": False, "error": error}, status=400)
+    return web.json_response({"success": True, **data})
+
+
+async def local_bulk_delete_api(request: web.Request) -> web.Response:
+    """Delete many local model files (+ sidecars) in one call."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or "loras"))
+    names = body.get("names") if isinstance(body.get("names"), list) else []
+    names = [str(n) for n in names if str(n or "").strip()]
+    if not names:
+        return web.json_response({"success": False, "error": "No model names given"}, status=400)
+    removed, failed = [], []
+    for name in names[:500]:
+        ok, error, files = _delete_local_file(kind, name)
+        if ok:
+            removed.extend(files or [name])
+        else:
+            failed.append({"name": name, "error": error})
+    return web.json_response({"success": True, "removed": removed, "failed": failed, "kind": kind})
+
+
+async def local_bulk_move_api(request: web.Request) -> web.Response:
+    """Move many local model files (+ sidecars) in one call."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or "loras"))
+    names = body.get("names") if isinstance(body.get("names"), list) else []
+    names = [str(n) for n in names if str(n or "").strip()]
+    if not names:
+        return web.json_response({"success": False, "error": "No model names given"}, status=400)
+    moved, failed = [], []
+    for name in names[:500]:
+        ok, error, data = _move_local_file(
+            kind, name,
+            dest_folder=str(body.get("dest_folder") or body.get("subfolder") or body.get("folder") or ""),
+            dest_root_req=str(body.get("dest_root") or body.get("target_root") or body.get("root") or ""),
+            dest_kind=str(body.get("dest_kind") or body.get("dest_type") or ""),
+            new_name="" if len(names) > 1 else str(body.get("new_name") or body.get("filename") or ""),
+        )
+        if ok:
+            moved.append(data.get("relative_path") or name)
+        else:
+            failed.append({"name": name, "error": error})
+    return web.json_response({"success": True, "moved": moved, "failed": failed, "kind": kind})
 
 
 async def local_delete_api(request: web.Request) -> web.Response:
     """Delete a local model file (and its sidecars) after safety checks."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or request.query.get("kind") or "loras"))
+    name = str(body.get("name") or request.query.get("name") or "")
+    if not name:
+        return web.json_response({"success": False, "error": "Missing model name"}, status=400)
+    ok, error, removed = _delete_local_file(kind, name)
+    if not ok:
+        return web.json_response({"success": False, "error": error}, status=400)
+    return web.json_response({"success": True, "removed": removed, "kind": kind, "name": name})
+
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().upper()
+
+
+async def local_match_api(request: web.Request) -> web.Response:
+    """Identify a local model on Civitai by hashing the file (fork parity).
+
+    Uses Civitai's model-versions/by-hash endpoint. Returns slim model +
+    version info without writing anything.
+    """
     try:
         body = await request.json()
     except Exception:
@@ -1760,41 +1957,269 @@ async def local_delete_api(request: web.Request) -> web.Response:
     if not path or not os.path.isfile(path):
         return web.json_response({"success": False, "error": "Model file not found"}, status=404)
     try:
-        roots = [os.path.normcase(os.path.realpath(os.path.abspath(p))) for p in folder_paths.get_folder_paths(kind)]
-    except Exception:
-        roots = []
-    abspath = os.path.abspath(path)
-    norm_target = os.path.normcase(os.path.realpath(abspath))
-    def _inside(root: str, target: str) -> bool:
+        config = _load_config()
+        file_hash = await asyncio.to_thread(_sha256_file, path)
+        data = await asyncio.to_thread(_fetch_json, f"{API_ROOT}/model-versions/by-hash/{file_hash}", config)
+        if not data or data.get("error") or not data.get("id"):
+            return web.json_response({"success": False, "error": str((data or {}).get("error") or "No Civitai match for this file hash")}, status=404)
+        model = data.get("model") if isinstance(data.get("model"), dict) else {}
+        creator = model.get("creator") if isinstance(model.get("creator"), dict) else {}
+        return web.json_response({
+            "success": True,
+            "hash": file_hash,
+            "model": {
+                "id": str(data.get("modelId") or model.get("id") or ""),
+                "name": str(model.get("name") or ""),
+                "type": str(model.get("type") or ""),
+                "creator": str(creator.get("username") or ""),
+            },
+            "version": {
+                "id": str(data.get("id") or ""),
+                "name": str(data.get("name") or ""),
+                "baseModel": str(data.get("baseModel") or ""),
+                "trainedWords": [str(w) for w in (data.get("trainedWords") or []) if str(w or "").strip()][:60],
+            },
+        })
+    except urllib.error.HTTPError as exc:
         try:
-            return os.path.commonpath([root, target]) == root
-        except (ValueError, OSError):
-            return False
-    inside = any(_inside(root, norm_target) for root in roots if os.path.exists(root))
-    if roots and not inside:
-        return web.json_response({"success": False, "error": "Refusing to delete outside a model folder"}, status=403)
-    base = os.path.splitext(abspath)[0]
-    removed = []
+            message = exc.read().decode("utf-8", "replace")[:600]
+        except Exception:
+            message = str(exc)
+        return web.json_response({"success": False, "error": message or str(exc)}, status=exc.code if isinstance(exc.code, int) else 502)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+
+
+async def local_match_save_api(request: web.Request) -> web.Response:
+    """Write a .civitai.info sidecar from a hash-match result (fork parity)."""
     try:
-        os.remove(abspath)
-        removed.append(os.path.basename(abspath))
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or "loras"))
+    name = str(body.get("name") or "")
+    model = body.get("model") if isinstance(body.get("model"), dict) else {}
+    version = body.get("version") if isinstance(body.get("version"), dict) else {}
+    if not name:
+        return web.json_response({"success": False, "error": "Missing model name"}, status=400)
+    if not str(model.get("id") or "") or not str(version.get("id") or ""):
+        return web.json_response({"success": False, "error": "Missing matched model/version ids"}, status=400)
+    try:
+        path = resolve_model_path(kind, name)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=400)
+    if not path or not os.path.isfile(path):
+        return web.json_response({"success": False, "error": "Model file not found"}, status=404)
+    payload = {
+        "modelId": str(model.get("id") or ""),
+        "modelVersionId": str(version.get("id") or ""),
+        "id": str(version.get("id") or ""),
+        "name": str(model.get("name") or os.path.basename(name)),
+        "type": str(model.get("type") or ""),
+        "creator": {"username": str(model.get("creator") or "")} if model.get("creator") else {},
+        "modelVersions": [{
+            "id": str(version.get("id") or ""),
+            "name": str(version.get("name") or ""),
+            "baseModel": str(version.get("baseModel") or ""),
+            "trainedWords": [str(w) for w in (version.get("trainedWords") or []) if str(w or "").strip()][:60],
+        }],
+        "downloadedBy": "ComfyUI-Node-Gallery",
+        "matchedBy": "hash",
+        "matchedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    sidecar = os.path.splitext(path)[0] + ".civitai.info"
+    try:
+        tmp = sidecar + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+        os.replace(tmp, sidecar)
     except OSError as exc:
         return web.json_response({"success": False, "error": str(exc)}, status=500)
-    sidecar_suffixes = (".civitai.info", ".api_info.json", ".cm-info.json", ".json", ".txt",
-                        ".jpg", ".jpeg", ".png", ".webp", ".preview.jpeg", ".preview.png", ".preview.jpg")
-    for suffix in sidecar_suffixes:
-        candidate = base + suffix
-        try:
-            if os.path.isfile(candidate):
-                os.remove(candidate)
-                removed.append(os.path.basename(candidate))
-        except OSError:
-            pass
+    return web.json_response({"success": True, "sidecar": os.path.basename(sidecar), "kind": kind, "name": name,
+                              "model_id": payload["modelId"], "version_id": payload["modelVersionId"]})
+
+
+_preview_lock = threading.Lock()
+_preview_running = False
+
+
+def _preview_sampler_names() -> list[str]:
     try:
-        folder_paths.get_filename_list(kind)
+        import comfy.samplers  # type: ignore
+        names = list(getattr(comfy.samplers, "SAMPLER_NAMES", []) or [])
+        if names:
+            return [str(n) for n in names]
     except Exception:
         pass
-    return web.json_response({"success": True, "removed": removed, "kind": kind, "name": name})
+    return ["euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "lms", "dpm_fast",
+            "dpm_adaptive", "dpmpp_2s_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde",
+            "ddpm", "lcm", "ddim", "uni_pc", "uni_pc_bh2"]
+
+
+def _preview_scheduler_names() -> list[str]:
+    try:
+        import comfy.samplers  # type: ignore
+        names = list(getattr(comfy.samplers, "SCHEDULER_NAMES", []) or [])
+        if names:
+            return [str(n) for n in names]
+    except Exception:
+        pass
+    return ["normal", "karras", "exponential", "sgm_uniform", "simple", "ddim_uniform"]
+
+
+async def preview_generate_api(request: web.Request) -> web.Response:
+    """Render a preview image for a local model with ComfyUI itself (fork parity).
+
+    Builds a minimal txt2img graph (checkpoint [+ LoRA], prompt, sampler) and
+    runs it through the local queue, then saves the first output next to the
+    model as <name>.preview.png so the library picks it up.
+    """
+    global _preview_running
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    kind = _folder_kind(str(body.get("kind") or "loras"))
+    name = str(body.get("name") or "")
+    if kind not in ("loras", "checkpoints"):
+        return web.json_response({"success": False, "error": "Preview generation supports LoRA and checkpoint files"}, status=400)
+    try:
+        path = resolve_model_path(kind, name)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=400)
+    if not path or not os.path.isfile(path):
+        return web.json_response({"success": False, "error": "Model file not found"}, status=404)
+    with _preview_lock:
+        if _preview_running:
+            return web.json_response({"success": False, "error": "A preview render is already running"}, status=409)
+        _preview_running = True
+    try:
+        checkpoint = str(body.get("checkpoint") or "").strip()
+        if not checkpoint:
+            return web.json_response({"success": False, "error": "Pick a checkpoint to render with"}, status=400)
+        try:
+            ckpt_names = folder_paths.get_filename_list("checkpoints")
+        except Exception:
+            ckpt_names = []
+        if checkpoint not in (ckpt_names or []):
+            return web.json_response({"success": False, "error": "Checkpoint not found in the local library"}, status=400)
+        strength_model = max(-10.0, min(10.0, float(body.get("strength_model", 1))))
+        strength_clip = max(-10.0, min(10.0, float(body.get("strength_clip", 1))))
+        info = read_sidecar_info(path)
+        default_prompt = str(info.get("activation_text") or ", ".join(info.get("trained_words") or []) or "").strip()
+        if not default_prompt:
+            default_prompt = "masterpiece, best quality, 1girl"
+        prompt_text = str(body.get("prompt") or default_prompt).strip() or default_prompt
+        neg_text = str(body.get("negative") or "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality").strip()
+        def clamp_int(value: Any, low: int, high: int, fallback: int) -> int:
+            try:
+                number = int(float(value))
+            except (TypeError, ValueError):
+                return fallback
+            return max(low, min(high, number))
+        width = clamp_int(body.get("width"), 64, 2048, 832)
+        height = clamp_int(body.get("height"), 64, 2048, 1216)
+        width -= width % 8
+        height -= height % 8
+        steps = clamp_int(body.get("steps"), 1, 150, 24)
+        try:
+            cfg = max(0.0, min(50.0, float(body.get("cfg", 5.0))))
+        except (TypeError, ValueError):
+            cfg = 5.0
+        seed_raw = body.get("seed", "random")
+        if isinstance(seed_raw, str) and seed_raw.strip().lower() in {"", "random", "auto", "-1"}:
+            seed = random.randint(0, 2 ** 32 - 1)
+        else:
+            try:
+                seed = max(0, min(2 ** 32 - 1, int(seed_raw)))
+            except (TypeError, ValueError):
+                seed = random.randint(0, 2 ** 32 - 1)
+        sampler = str(body.get("sampler") or "euler_ancestral")
+        scheduler = str(body.get("scheduler") or "normal")
+        if sampler not in _preview_sampler_names():
+            return web.json_response({"success": False, "error": f"Unknown sampler: {sampler}"}, status=400)
+        if scheduler not in _preview_scheduler_names():
+            return web.json_response({"success": False, "error": f"Unknown scheduler: {scheduler}"}, status=400)
+        prompt_id = uuid.uuid4().hex
+        if kind == "loras":
+            prompt = {
+                "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}},
+                "2": {"class_type": "LoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "lora_name": os.path.basename(path), "strength_model": strength_model, "strength_clip": strength_clip}},
+                "3": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt_text, "clip": ["2", 1]}},
+                "4": {"class_type": "CLIPTextEncode", "inputs": {"text": neg_text, "clip": ["2", 1]}},
+                "5": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
+                "6": {"class_type": "KSampler", "inputs": {"model": ["2", 0], "positive": ["3", 0], "negative": ["4", 0], "latent_image": ["5", 0], "seed": seed, "steps": steps, "cfg": cfg, "sampler_name": sampler, "scheduler": scheduler, "denoise": 1.0}},
+                "7": {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["1", 2]}},
+                "8": {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": f"ng_preview_{prompt_id[:8]}"}},
+            }
+        else:
+            prompt = {
+                "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": os.path.basename(path)}},
+                "3": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt_text, "clip": ["1", 1]}},
+                "4": {"class_type": "CLIPTextEncode", "inputs": {"text": neg_text, "clip": ["1", 1]}},
+                "5": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
+                "6": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["3", 0], "negative": ["4", 0], "latent_image": ["5", 0], "seed": seed, "steps": steps, "cfg": cfg, "sampler_name": sampler, "scheduler": scheduler, "denoise": 1.0}},
+                "7": {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["1", 2]}},
+                "8": {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": f"ng_preview_{prompt_id[:8]}"}},
+            }
+        import execution  # type: ignore
+        from server import PromptServer  # type: ignore
+        valid = await asyncio.to_thread(execution.validate_prompt, prompt_id, prompt, None)
+        if not valid[0]:
+            return web.json_response({"success": False, "error": valid[1], "node_errors": valid[3] if len(valid) > 3 else {}}, status=400)
+        outputs_to_execute = valid[2] if len(valid) > 2 else None
+        server = PromptServer.instance
+        number = getattr(server, "number", 0) + (int(time.time() * 1000) % 100000)
+        extra = {"client_id": f"node-gallery-preview-{prompt_id[:8]}", "create_time": int(time.time() * 1000)}
+        server.prompt_queue.put((number, prompt_id, prompt, extra, outputs_to_execute, {}))
+        deadline = time.time() + 600
+        images: list[dict[str, Any]] = []
+        while time.time() < deadline:
+            await asyncio.sleep(3)
+            try:
+                history = server.prompt_queue.get_history(prompt_id=prompt_id) or {}
+            except Exception:
+                history = {}
+            entry = history.get(prompt_id) if isinstance(history, dict) else None
+            outputs = (entry or {}).get("outputs") if isinstance(entry, dict) else None
+            if isinstance(outputs, dict):
+                for node_out in outputs.values():
+                    if isinstance(node_out, dict) and isinstance(node_out.get("images"), list) and node_out["images"]:
+                        images = [i for i in node_out["images"] if isinstance(i, dict)]
+                        break
+            if images:
+                break
+        if not images:
+            return web.json_response({"success": False, "error": "Render timed out after 10 minutes (the job may still be queued)"}, status=504)
+        first = images[0]
+        src_file = None
+        for base_dir in (folder_paths.get_output_directory(), folder_paths.get_temp_directory()):
+            try:
+                candidate = os.path.join(base_dir, str(first.get("subfolder") or ""), str(first.get("filename") or ""))
+                if os.path.isfile(candidate):
+                    src_file = candidate
+                    break
+            except Exception:
+                continue
+        if not src_file:
+            return web.json_response({"success": False, "error": "Render finished but the output file was not found"}, status=500)
+        preview_path = os.path.splitext(path)[0] + ".preview.png"
+        try:
+            import shutil as _shutil
+            _shutil.copyfile(src_file, preview_path)
+        except OSError as exc:
+            return web.json_response({"success": False, "error": str(exc)}, status=500)
+        try:
+            folder_paths.get_filename_list(kind)
+        except Exception:
+            pass
+        return web.json_response({"success": True, "preview": os.path.basename(preview_path),
+                                  "preview_url": f"/illustrious/preview?kind={urllib.parse.quote(kind)}&name={urllib.parse.quote(name)}"})
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=500)
+    finally:
+        with _preview_lock:
+            _preview_running = False
 
 
 def register_gallery_routes() -> None:
@@ -1811,6 +2236,11 @@ def register_gallery_routes() -> None:
     routes.get("/illustrious/gallery/local")(local_api)
     routes.post("/illustrious/gallery/local/delete")(local_delete_api)
     routes.post("/illustrious/gallery/local/move")(local_move_api)
+    routes.post("/illustrious/gallery/local/bulk-delete")(local_bulk_delete_api)
+    routes.post("/illustrious/gallery/local/bulk-move")(local_bulk_move_api)
+    routes.post("/illustrious/gallery/local/match")(local_match_api)
+    routes.post("/illustrious/gallery/local/match-save")(local_match_save_api)
+    routes.post("/illustrious/gallery/preview-generate")(preview_generate_api)
     routes.post("/illustrious/gallery/mkdir")(mkdir_api)
     routes.get("/illustrious/gallery/favorites")(favorites_api)
     routes.post("/illustrious/gallery/favorites")(favorites_api)
@@ -1818,6 +2248,8 @@ def register_gallery_routes() -> None:
     routes.get("/illustrious/gallery/assets/file")(assets_file_api)
     routes.post("/illustrious/gallery/assets/move")(assets_move_api)
     routes.post("/illustrious/gallery/assets/delete")(assets_delete_api)
+    routes.post("/illustrious/gallery/assets/bulk-delete")(assets_bulk_delete_api)
+    routes.post("/illustrious/gallery/assets/bulk-move")(assets_bulk_move_api)
     routes.get("/illustrious/gallery/downloads")(downloads_api)
     routes.post("/illustrious/gallery/downloads")(downloads_api)
     _sync_download_roots()
