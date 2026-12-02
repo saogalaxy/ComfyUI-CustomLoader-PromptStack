@@ -2340,19 +2340,228 @@ class GalleryApp {
       } catch { /* keep the entry; canvas syncs on next interaction */ }
     };
     stack.forEach((item, index) => {
-      const row = el("div", "ng-stack-row");
+      const row = el("div", "ng-stack-row ng-prompt-row-edit");
       const enabled = el("input");
       enabled.type = "checkbox";
       enabled.checked = item?.on !== false;
       enabled.title = "Include this prompt";
       enabled.addEventListener("change", () => { item.on = enabled.checked; write(); this.renderDetail(); });
-      const label = el("span", "ng-stack-name", `${item?.name || "prompt"}`);
-      label.title = String(item?.text || "");
-      row.append(enabled, label);
+      const body = el("div", "ng-stack-row-body");
+      const name = el("input", "ng-stack-prompt-name");
+      name.type = "text";
+      name.value = item?.name || "prompt";
+      name.placeholder = "prompt name";
+      name.addEventListener("input", () => { item.name = name.value; write(); });
+      const text = el("textarea", "ng-stack-prompt-text");
+      text.rows = 2;
+      text.value = item?.text || "";
+      text.placeholder = "prompt text";
+      text.addEventListener("input", () => { item.text = text.value; write(); });
+      body.append(name, text);
+      row.append(enabled, body);
+      const order = el("div", "ng-stack-order");
+      const up = button("▲", () => { if (index <= 0) return; const [it] = stack.splice(index, 1); stack.splice(index - 1, 0, it); write(); this.renderDetail(); }, "ng-mini");
+      up.title = "Move up"; up.disabled = index === 0;
+      const down = button("▼", () => { if (index >= stack.length - 1) return; const [it] = stack.splice(index, 1); stack.splice(index + 1, 0, it); write(); this.renderDetail(); }, "ng-mini");
+      down.title = "Move down"; down.disabled = index === stack.length - 1;
+      order.append(up, down);
+      row.appendChild(order);
       row.appendChild(button("×", () => { stack.splice(index, 1); write(); this.renderDetail(); }, "ng-mini"));
       panel.appendChild(row);
     });
     return panel;
+  }
+
+  // Compact saved-prompt browser (Prompt Builder) for the Photos detail pane.
+  renderMiniPromptLibrary() {
+    const api = window.__illPromptStackAPI;
+    const panel = el("div", "ng-stack-panel");
+    panel.appendChild(el("div", "ng-stack-head", "Prompt Builder"));
+    if (typeof api?.getLibrary !== "function") {
+      panel.appendChild(el("div", "ng-note", "Prompt library unavailable."));
+      return panel;
+    }
+    if (!this._miniLib) this._miniLib = { expanded: {}, editId: null, showNew: null, query: "", groups: [], prompts: [], loaded: false };
+    const state = this._miniLib;
+    const bar = el("div", "ng-photo-actions");
+    const toggleLabel = state.showLibrary === false ? "Show Prompt Builder" : "Hide Prompt Builder";
+    const toggle = button(toggleLabel, () => { state.showLibrary = state.showLibrary === false ? true : false; this.renderDetail(); }, "ng-mini");
+    const refresh = button("Refresh", async () => {
+      try { const lib = await api.getLibrary(true); state.groups = lib?.groups || []; state.prompts = lib?.prompts || []; state.loaded = true; }
+      catch { state.loaded = true; }
+      this.renderDetail();
+    }, "ng-mini");
+    const newPrompt = button("New prompt", () => { state.showNew = state.showNew === "prompt" ? null : "prompt"; state.editId = null; this.renderDetail(); }, "ng-mini");
+    const newGroup = button("New group", () => { state.showNew = state.showNew === "group" ? null : "group"; state.editId = null; this.renderDetail(); }, "ng-mini");
+    const count = el("span", "ng-note", state.loaded ? `${state.prompts.length} saved` : "");
+    bar.append(toggle, refresh, newPrompt, newGroup, count);
+    panel.appendChild(bar);
+    if (state.showLibrary === false) return panel;
+    const filter = el("input", "ng-input ng-mini-input");
+    filter.type = "search";
+    filter.placeholder = "Filter saved prompts";
+    filter.value = state.query;
+    filter.addEventListener("input", () => { state.query = filter.value; this.renderMiniLibList(panel.querySelector(".ng-mini-lib-list"), state); });
+    panel.appendChild(filter);
+    if (state.showNew === "prompt") panel.appendChild(this.renderMiniLibPromptForm(null, state));
+    if (state.showNew === "group") panel.appendChild(this.renderMiniLibGroupForm(null, state));
+    const list = el("div", "ng-mini-lib-list");
+    panel.appendChild(list);
+    this.renderMiniLibList(list, state);
+    if (!state.loaded) {
+      // Force a fresh fetch on first open (cache may be empty; force=false
+      // would still fetch, but be explicit so the list reliably populates).
+      api.getLibrary(true).then((lib) => {
+        state.groups = lib?.groups || [];
+        state.prompts = lib?.prompts || [];
+        state.loaded = true;
+        if (panel.isConnected) this.renderDetail();
+      }).catch(() => { state.loaded = true; });
+    }
+    return panel;
+  }
+
+  renderMiniLibList(host, state) {
+    if (!host) return;
+    const api = window.__illPromptStackAPI;
+    host.replaceChildren();
+    const query = String(state.query || "").trim().toLowerCase();
+    const groupPath = (group) => {
+      const names = [];
+      const seen = new Set();
+      let current = group;
+      while (current && !seen.has(current.id)) {
+        seen.add(current.id);
+        names.unshift(current.name);
+        current = (state.groups || []).find((g) => g.id === current.parent);
+      }
+      return names.join(" / ");
+    };
+    const matches = (prompt) => {
+      if (!query) return true;
+      const group = (state.groups || []).find((g) => g.id === prompt.group);
+      return [prompt.name, prompt.text, ...(prompt.tags || []), group ? groupPath(group) : ""].join(" ").toLowerCase().includes(query);
+    };
+    const promptRow = (prompt, path) => {
+      const wrap = el("div", "ill-prompt-tree-row ill-prompt-editable");
+      const add = el("button", "ill-prompt-tree-prompt", `${prompt.name}${path ? `  ·  ${path}` : ""}`);
+      add.type = "button";
+      add.title = prompt.text || prompt.name;
+      add.addEventListener("click", () => {
+        const target = this.promptTargetNode();
+        if (!target || typeof api?.pushStackEntry !== "function") { this.setStatus("Add a Prompt Stacker or Combined node first", true); return; }
+        const ok = api.pushStackEntry(target, { id: prompt.id, name: prompt.name, text: prompt.text, on: true });
+        if (target.type === "IllustriousCombinedStacker") window.__illGalleryAPI?.refreshPromptStack?.(target);
+        this.setStatus(ok ? `Added “${prompt.name}” to the prompt stack` : "Could not add that prompt", !ok);
+        this.renderDetail();
+      });
+      const edit = button("✎", () => { state.editId = state.editId === prompt.id ? null : prompt.id; state.showNew = null; this.renderDetail(); }, "ill-folder-expand");
+      edit.title = "Edit saved prompt";
+      wrap.append(add, edit);
+      host.appendChild(wrap);
+      if (state.editId === prompt.id) host.appendChild(this.renderMiniLibPromptForm(prompt, state));
+    };
+    const drawGroups = (parentId, depth) => {
+      const groups = (state.groups || [])
+        .filter((g) => String(g.parent || "") === String(parentId || ""))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: "base" }));
+      for (const group of groups) {
+        const row = el("div", "ill-prompt-tree-row");
+        row.style.paddingLeft = `${Math.min(depth, 4) * 10}px`;
+        const kids = (state.groups || []).some((g) => g.parent === group.id);
+        const direct = (state.prompts || []).filter((p) => String(p.group || "") === String(group.id)).length;
+        const expand = button(state.expanded[group.id] ? "▾" : "▸", () => { state.expanded[group.id] = !state.expanded[group.id]; this.renderDetail(); }, "ill-folder-expand");
+        if (!kids && !direct) expand.style.visibility = "hidden";
+        const select = button(`${group.name} (${direct})`, () => { state.expanded[group.id] = !state.expanded[group.id]; this.renderDetail(); }, "ill-prompt-tree-group");
+        select.title = groupPath(group);
+        const rename = button("✎", () => { state.renameId = state.renameId === group.id ? null : group.id; state.showNew = null; this.renderDetail(); }, "ill-folder-expand");
+        rename.title = "Rename group";
+        const del = button("×", async () => {
+          if (!window.confirm(`Delete group "${group.name}"? Its prompts move up one level.`)) return;
+          try { await api.postAction({ action: "delete_group", id: group.id }); await api.reloadLibrary?.(true); const lib = await api.getLibrary(true); state.groups = lib?.groups || []; state.prompts = lib?.prompts || []; }
+          catch (error) { this.setStatus(String(error?.message || error), true); }
+          this.renderDetail();
+        }, "ill-folder-expand");
+        del.title = "Delete group";
+        row.append(expand, select, rename, del);
+        host.appendChild(row);
+        if (state.renameId === group.id) host.appendChild(this.renderMiniLibGroupForm(group, state));
+        if (state.expanded[group.id]) {
+          for (const prompt of (state.prompts || []).filter((p) => String(p.group || "") === String(group.id) && matches(p))) promptRow(prompt, "");
+          drawGroups(group.id, depth + 1);
+        }
+      }
+    };
+    for (const prompt of (state.prompts || []).filter((p) => !p.group && matches(p))) promptRow(prompt, "");
+    drawGroups("", 0);
+    if (!host.childElementCount) host.appendChild(el("div", "ng-note", state.loaded ? "No saved prompts match this filter." : "Loading saved prompts…"));
+  }
+
+  renderMiniLibPromptForm(existing, state) {
+    const api = window.__illPromptStackAPI;
+    const form = el("div", "ill-prompt-edit-form");
+    const name = el("input", "ng-input ng-mini-input");
+    name.type = "text"; name.placeholder = "Name"; name.value = existing?.name || "";
+    const text = el("textarea", "ng-input");
+    text.rows = 2; text.placeholder = "Prompt text"; text.value = existing?.text || "";
+    const tags = el("input", "ng-input ng-mini-input");
+    tags.type = "text"; tags.placeholder = "Tags, separated by commas";
+    tags.value = Array.isArray(existing?.tags) ? existing.tags.join(", ") : "";
+    const status = el("span", "ng-note");
+    const row = el("div", "ng-row-save");
+    const save = button(existing ? "Save" : "Add", async () => {
+      if (!name.value.trim() || !text.value.trim()) { status.textContent = "Name and text are required"; return; }
+      const tagList = tags.value.split(",").map((t) => t.trim()).filter(Boolean);
+      try {
+        if (existing) await api.postAction({ action: "update_prompt", id: existing.id, name: name.value.trim() || existing.name, text: text.value.trim(), group: existing.group || "", tags: tagList });
+        else {
+          const openGroup = Object.keys(state.expanded || {}).find((id) => state.expanded[id]);
+          await api.postAction({ action: "add_prompt", name: name.value.trim(), text: text.value.trim(), group: openGroup || "", tags: tagList });
+        }
+        await api.reloadLibrary?.(true);
+        const lib = await api.getLibrary(true);
+        state.groups = lib?.groups || []; state.prompts = lib?.prompts || [];
+        state.editId = null; state.showNew = null;
+        this.renderDetail();
+      } catch (error) { status.textContent = String(error?.message || error); }
+    }, "ng-mini");
+    const cancel = button("Cancel", () => { state.editId = null; state.showNew = null; this.renderDetail(); }, "ng-mini");
+    row.append(save, cancel, status);
+    form.append(name, text, tags, row);
+    if (existing) {
+      const del = button("Delete", async () => {
+        if (!window.confirm(`Delete saved prompt "${existing.name}"?`)) return;
+        try { await api.postAction({ action: "delete_prompt", id: existing.id }); await api.reloadLibrary?.(true); const lib = await api.getLibrary(true); state.groups = lib?.groups || []; state.prompts = lib?.prompts || []; state.editId = null; this.renderDetail(); }
+        catch (error) { status.textContent = String(error?.message || error); }
+      }, "ng-mini");
+      row.appendChild(del);
+    }
+    return form;
+  }
+
+  renderMiniLibGroupForm(existing, state) {
+    const api = window.__illPromptStackAPI;
+    const form = el("div", "ill-prompt-edit-form");
+    const name = el("input", "ng-input ng-mini-input");
+    name.type = "text"; name.placeholder = "Group name"; name.value = existing?.name || "";
+    const status = el("span", "ng-note");
+    const row = el("div", "ng-row-save");
+    const save = button(existing ? "Save" : "Add", async () => {
+      if (!name.value.trim()) { status.textContent = "Type a group name"; return; }
+      try {
+        if (existing) await api.postAction({ action: "rename_group", id: existing.id, name: name.value.trim() });
+        else await api.postAction({ action: "add_group", name: name.value.trim(), parent: "" });
+        await api.reloadLibrary?.(true);
+        const lib = await api.getLibrary(true);
+        state.groups = lib?.groups || []; state.prompts = lib?.prompts || [];
+        state.renameId = null; state.showNew = null;
+        this.renderDetail();
+      } catch (error) { status.textContent = String(error?.message || error); }
+    }, "ng-mini");
+    const cancel = button("Cancel", () => { state.renameId = null; state.showNew = null; this.renderDetail(); }, "ng-mini");
+    row.append(save, cancel, status);
+    form.append(name, row);
+    return form;
   }
 
   renderPhotoDetail(photo) {
@@ -2470,6 +2679,7 @@ class GalleryApp {
     // Mini stackers: LoRA stack fills in via Add resources, prompt stack via Use prompt.
     wrap.appendChild(this.renderStackPanel());
     wrap.appendChild(this.renderMiniPromptStack());
+    wrap.appendChild(this.renderMiniPromptLibrary());
     return wrap;
   }
 
@@ -2482,8 +2692,8 @@ class GalleryApp {
       panel.appendChild(el("div", "ng-note", emptyOnly ? "Add LoRAs to this stack from the LoRA tab." : "No LoRAs stacked yet."));
       return panel;
     }
-    for (const item of stack) {
-      const row = el("div", "ng-stack-row");
+    stack.forEach((item, index) => {
+      const row = el("div", "ng-stack-row ng-stack-row-edit");
       const enabled = el("input");
       enabled.type = "checkbox";
       enabled.checked = item.on !== false;
@@ -2492,24 +2702,158 @@ class GalleryApp {
         window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { on: enabled.checked });
         this.renderDetail();
       });
-      row.append(enabled, el("span", "ng-stack-name", fileLabel(item.name).replace(/\.safetensors$/i, "")));
-      for (const key of ["strength_model", "strength_clip"]) {
-        const input = el("input", "ng-strength");
-        input.type = "number";
-        input.step = "0.05";
-        input.value = String(item[key] ?? 1);
-        input.title = key === "strength_model" ? "Model strength" : "Clip strength";
-        input.addEventListener("change", () => {
-          window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { [key]: Number(input.value) });
-        });
-        row.appendChild(input);
+      const thumb = el("img", "ng-stack-thumb");
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      thumb.src = `/illustrious/preview?kind=loras&name=${encodeURIComponent(item.name)}`;
+      thumb.addEventListener("error", () => thumb.remove());
+      const body = el("div", "ng-stack-row-body");
+      body.appendChild(el("div", "ng-stack-name", fileLabel(item.name).replace(/\.safetensors$/i, "")));
+      const strengths = el("div", "ng-stack-strengths");
+      for (const [key, label] of [["strength_model", "model"], ["strength_clip", "clip"]]) {
+        const range = el("input", "ng-strength-range");
+        range.type = "range"; range.min = "-2"; range.max = "2"; range.step = "0.05";
+        range.value = String(item[key] ?? 1);
+        range.title = `${label} strength`;
+        const number = el("input", "ng-strength");
+        number.type = "number"; number.min = "-10"; number.max = "10"; number.step = "0.05";
+        number.value = String(item[key] ?? 1);
+        number.title = label === "model" ? "Model strength" : "Clip strength";
+        const setBoth = (raw) => {
+          const next = Number(raw);
+          if (!Number.isFinite(next)) return;
+          number.value = String(next);
+          range.value = String(Math.max(-2, Math.min(2, next)));
+          window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { [key]: next });
+        };
+        range.addEventListener("input", () => setBoth(range.value));
+        number.addEventListener("change", () => setBoth(number.value));
+        const wrap = el("label", "ng-stack-strength", `${label} `);
+        wrap.append(range, number);
+        strengths.appendChild(wrap);
       }
+      body.appendChild(strengths);
+      const trigToggle = button(item.trigger ? "Triggers ▾" : "Triggers", () => {
+        trigPanel.hidden = !trigPanel.hidden;
+        trigToggle.textContent = trigPanel.hidden ? "Triggers" : "Triggers ▾";
+      }, "ng-mini");
+      trigToggle.title = "Edit trigger words sent out the activation output";
+      body.appendChild(trigToggle);
+      row.append(enabled, thumb, body);
+      const order = el("div", "ng-stack-order");
+      const up = button("▲", () => this.moveLoRaItem(item.name, -1), "ng-mini");
+      up.title = "Move up"; up.disabled = index === 0;
+      const down = button("▼", () => this.moveLoRaItem(item.name, 1), "ng-mini");
+      down.title = "Move down"; down.disabled = index === stack.length - 1;
+      order.append(up, down);
+      row.appendChild(order);
       row.appendChild(button("×", () => {
         window.__illGalleryAPI?.removeStackItem?.(this.stackNode(), item.name);
         this.renderDetail();
       }, "ng-mini"));
       panel.appendChild(row);
-    }
+      const trigPanel = this.renderLoRaTriggerEditor(item);
+      trigPanel.hidden = true;
+      panel.appendChild(trigPanel);
+    });
+    return panel;
+  }
+
+  moveLoRaItem(name, delta) {
+    const node = this.stackNode();
+    const stack = node?.__illStack;
+    if (!node || !Array.isArray(stack)) return;
+    const index = stack.findIndex((item) => String(item?.name || "").toLowerCase() === String(name || "").toLowerCase());
+    const next = index + delta;
+    if (index < 0 || next < 0 || next >= stack.length) return;
+    const [item] = stack.splice(index, 1);
+    stack.splice(next, 0, item);
+    window.__illGalleryAPI?.commitStack?.(node);
+    this.renderDetail();
+  }
+
+  // Compact per-row trigger editor (presets stored via /illustrious/trigger).
+  renderLoRaTriggerEditor(item) {
+    const panel = el("div", "ng-trigger-editor");
+    const preset = el("select", "ng-select ng-mini-select");
+    preset.appendChild(new Option("default (original)", "default"));
+    preset.value = item.preset || "default";
+    const ta = el("textarea", "ng-input ng-trigger-text");
+    ta.rows = 2;
+    ta.value = item.trigger || "";
+    ta.placeholder = "Trigger words sent out the activation output";
+    ta.addEventListener("input", () => {
+      item.trigger = ta.value;
+      item.trigger_loaded = true;
+      window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { trigger: ta.value, trigger_loaded: true });
+    });
+    const nameInput = el("input", "ng-input ng-mini-input");
+    nameInput.type = "text";
+    nameInput.placeholder = "name for a new trigger";
+    const status = el("span", "ng-note");
+    const fill = (presets, active) => {
+      preset.replaceChildren();
+      const list = presets?.length ? presets : [{ name: "default", text: ta.value }];
+      for (const p of list) preset.appendChild(new Option(p.name === "default" ? "default (original)" : p.name, p.name));
+      if (active && [...preset.options].some((o) => o.value === active)) preset.value = active;
+    };
+    const post = async (action, presetName) => {
+      status.textContent = "Saving…";
+      try {
+        const data = await postJson("/illustrious/trigger", { kind: "loras", name: item.name, action, preset: presetName, activation_text: ta.value });
+        if (data?.error) throw new Error(data.error);
+        fill(data.presets || data.triggers || [], data.active || data.active_trigger || presetName);
+        if (data.activation_text != null) {
+          ta.value = data.activation_text;
+          item.trigger = data.activation_text;
+        }
+        item.preset = data.active || data.active_trigger || presetName;
+        item.trigger_loaded = true;
+        window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { trigger: item.trigger, preset: item.preset, trigger_loaded: true });
+        status.textContent = action === "add" ? `Added ${item.preset}. default is unchanged` : action === "update" ? `Updated ${item.preset}` : `Using ${item.preset}`;
+      } catch (error) { status.textContent = String(error?.message || error); }
+    };
+    preset.addEventListener("change", () => {
+      const sel = preset.value;
+      item.preset = sel;
+      window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { preset: sel });
+      void post("select", sel);
+    });
+    const row = el("div", "ng-trigger-actions");
+    const addBtn = button("Add", async () => {
+      const name = nameInput.value.trim();
+      if (!name) { status.textContent = "Type a name, then Add"; return; }
+      await post("add", name);
+      nameInput.value = "";
+    }, "ng-mini");
+    const updateBtn = button("Update", () => post("update", preset.value), "ng-mini");
+    row.append(nameInput, addBtn, updateBtn, status);
+    panel.append(preset, ta, row);
+    // Hydrate presets + tags without wiping the live trigger text.
+    getJson(`/illustrious/info?kind=loras&name=${encodeURIComponent(item.name)}`).then((data) => {
+      if (!panel.isConnected) return;
+      fill(data?.triggers || [], data?.active_trigger || item.preset || "default");
+      if (!item.trigger_loaded && !item.trigger && data?.activation_text) {
+        ta.value = data.activation_text;
+        item.trigger = data.activation_text;
+        item.preset = data.active_trigger || "default";
+        item.trigger_loaded = true;
+        preset.value = item.preset;
+      }
+      const tags = Array.isArray(data?.tags) ? data.tags.filter(Boolean) : [];
+      if (tags.length) {
+        const useTags = button(`Add tags to trigger`, () => {
+          const current = ta.value.trim();
+          const additions = tags.filter((t) => !current.toLowerCase().includes(String(t).toLowerCase()));
+          if (additions.length) ta.value = [current, ...additions].filter(Boolean).join(", ");
+          item.trigger = ta.value;
+          item.trigger_loaded = true;
+          window.__illGalleryAPI?.updateStackItem?.(this.stackNode(), item.name, { trigger: ta.value, trigger_loaded: true });
+          status.textContent = additions.length ? `Added ${additions.length} Civitai tags; use Add or Update to save` : "Civitai tags are already in the trigger";
+        }, "ng-mini");
+        row.appendChild(useTags);
+      }
+    }).catch(() => {});
     return panel;
   }
 
@@ -3537,6 +3881,23 @@ function ensureStyle() {
     .ng-save-prompt-form { display:flex; flex-direction:column; gap:6px; padding:0 15px 12px; }
     .ng-save-prompt-form .ng-field-label { padding:0; }
     .ng-save-status { align-self:center; }
+    .ng-stack-row-edit { align-items:start; }
+    .ng-stack-thumb { width:34px; height:34px; object-fit:cover; border-radius:5px; background:#0c1015; flex:0 0 34px; }
+    .ng-stack-row-body { flex:1 1 auto; display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .ng-stack-strengths { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+    .ng-stack-strength { display:flex; align-items:center; gap:4px; font-size:10px; color:#9aa2ad; min-width:0; }
+    .ng-strength-range { flex:1 1 auto; min-width:0; accent-color:#2f75d6; }
+    .ng-stack-order { display:flex; flex-direction:column; gap:2px; }
+    .ng-trigger-editor { display:flex; flex-direction:column; gap:5px; padding:7px; border:1px solid #303640; border-radius:6px; background:#101319; grid-column:1 / -1; }
+    .ng-trigger-editor[hidden] { display:none; }
+    .ng-trigger-text { width:100%; min-height:38px; resize:vertical; font-size:10px; }
+    .ng-trigger-actions { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+    .ng-stack-prompt-name { width:100%; min-width:0; padding:1px 4px; font-size:10px; font-weight:600; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; }
+    .ng-stack-prompt-text { width:100%; min-height:34px; padding:4px; font-size:10px; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; resize:vertical; }
+    .ng-mini-lib-list { display:flex; flex-direction:column; gap:2px; padding:0 15px 12px; }
+    .ng-mini-lib-list .ill-prompt-tree-row { display:flex; align-items:center; gap:2px; }
+    .ng-mini-lib-list .ill-prompt-tree-prompt { flex:1 1 auto; }
+    .ng-row-save { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
     .ng-resource.is-static { cursor:default; opacity:.85; }
     .ng-resource-installed { color:#7fd6a4; font-size:10px; }
     .ng-resource-link { align-self:flex-end; color:#66a8ff; font-size:10px; white-space:nowrap; }
