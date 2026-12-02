@@ -36,8 +36,26 @@ function hideWidget(widget) {
   widget.computeSize = () => [0, -4];
 }
 
+// Keep the checkpoint card near the top of the node body (widget order
+// drives DOM-widget paint order). Anchored just under the ckpt combo.
+function dockPreviewTop(node) {
+  try {
+    const widgets = node.widgets || [];
+    const idx = widgets.findIndex((w) => w?.name === "ill_preview_panel");
+    if (idx < 0) return;
+    const [panel] = widgets.splice(idx, 1);
+    const anchor = widgets.findIndex((w) => w?.name === "ckpt_name");
+    widgets.splice(anchor >= 0 ? anchor + 1 : 0, 0, panel);
+    node.setDirtyCanvas?.(true, true);
+  } catch { /* layout stays as-is */ }
+}
+
 function ensurePanel(node) {
-  if (node.__illPanel) return node.__illPanel;
+  if (node.__illPanel) {
+    const cls0 = node.comfyClass || node.type || "";
+    if (cls0 === "IllustriousFullStacker") dockPreviewTop(node);
+    return node.__illPanel;
+  }
 
   const root = document.createElement("div");
   root.className = "ill-loader-panel";
@@ -187,13 +205,15 @@ function ensurePanel(node) {
     });
   }
 
-  // Prefer DOM widget so it lives inside the node body
+  // Prefer DOM widget so it lives inside the node body.
+  // Full stacker: dock the checkpoint card near the top (under ckpt combo).
   if (typeof node.addDOMWidget === "function") {
     node.addDOMWidget("ill_preview_panel", "ILL Preview", root, {
       serialize: false,
       hideOnZoom: false,
       getMinHeight: () => (isFull ? 110 : 320),
     });
+    if (isFull) dockPreviewTop(node);
   } else {
     // Fallback: attach under the node element if present
     const host = node?.widgets?.[0]?.inputEl?.closest?.(".litegraph") || null;
