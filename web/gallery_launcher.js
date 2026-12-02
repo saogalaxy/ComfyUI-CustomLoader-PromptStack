@@ -1,4 +1,4 @@
-// Node Gallery launcher: ComfyUI sidebar tab + floating buttons for canvas and
+// ModelVault launcher: ComfyUI sidebar tab + floating buttons for canvas and
 // app mode. Clean-room; opens the full Gallery overlay with no node required.
 import { app } from "/scripts/app.js";
 
@@ -50,12 +50,12 @@ function renderSidebarLauncher(element) {
   const wrap = document.createElement("div");
   wrap.className = "ng-sidebar-launcher";
   const title = document.createElement("h3");
-  title.textContent = "Node Gallery";
+  title.textContent = "ModelVault";
   const desc = document.createElement("p");
   desc.textContent = "Browse Civitai Checkpoints, UNet, LoRA, Photos; downloads, favorites, and saved prompts.";
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.textContent = "Open Node Gallery";
+  btn.textContent = "Open ModelVault";
   btn.addEventListener("click", openGallery);
   wrap.append(title, desc, btn);
   element.appendChild(wrap);
@@ -90,8 +90,8 @@ function syncFabs() {
   const hasSidebar = sidebarButtonPresent();
   const inAppShell = Boolean(document.querySelector('[data-testid="side-toolbar"]'));
   const appMode = appModeActive();
-  const canvasFab = document.getElementById(CANVAS_FAB_ID) || makeFab(CANVAS_FAB_ID, "Node Gallery");
-  const appFab = document.getElementById(APP_FAB_ID) || makeFab(APP_FAB_ID, "Node Gallery");
+  const canvasFab = document.getElementById(CANVAS_FAB_ID) || makeFab(CANVAS_FAB_ID, "ModelVault");
+  const appFab = document.getElementById(APP_FAB_ID) || makeFab(APP_FAB_ID, "ModelVault");
   // App-mode floating button (fork parity): shown when our sidebar icon is
   // genuinely missing in an app shell (e.g. app mode hardcodes sidebar to
   // assets/apps). Works whether or not a Gallery node is already on canvas;
@@ -124,14 +124,14 @@ function ensureLauncher() {
       registerSidebarTab.call(app.extensionManager, {
         id: SIDEBAR_ID,
         icon: "pi pi-box",
-        title: "Node Gallery",
-        tooltip: "Node Gallery",
+        title: "ModelVault",
+        tooltip: "ModelVault gallery: Civitai browser + model library",
         type: "custom",
         render: renderSidebarLauncher,
       });
       bindSidebarLauncher();
     } catch (error) {
-      console.warn("[Node Gallery] sidebar tab registration failed; floating button still available.", error);
+      console.warn("[ModelVault] sidebar tab registration failed; floating button still available.", error);
     }
   }
   syncFabs();
@@ -155,7 +155,7 @@ app.registerExtension({
     try {
       app.ui?.settings?.addSetting?.({
         id: SETTING_HIDE_APP_FAB,
-        name: "Node Gallery: hide app-mode floating button",
+        name: "ModelVault: hide app-mode floating button",
         type: "boolean",
         defaultValue: false,
         onChange: () => syncFabs(),
@@ -164,7 +164,7 @@ app.registerExtension({
     try {
       app.ui?.settings?.addSetting?.({
         id: SETTING_HIDE_CANVAS_FAB,
-        name: "Node Gallery: hide canvas floating button",
+        name: "ModelVault: hide canvas floating button",
         type: "boolean",
         defaultValue: false,
         onChange: () => syncFabs(),

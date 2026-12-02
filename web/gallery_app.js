@@ -265,12 +265,12 @@ class GalleryApp {
     this.root.hidden = true;
     this.root.setAttribute("role", "dialog");
     this.root.setAttribute("aria-modal", "true");
-    this.root.setAttribute("aria-label", "Node Gallery");
+    this.root.setAttribute("aria-label", "ModelVault");
 
     const shell = el("div", "ng-app");
     const topbar = el("header", "ng-topbar");
     const brand = el("div", "ng-brand");
-    brand.append(svg('<path d="m3 9 13-6 13 6-13 6L3 9Z"/><path d="m3 16 13 6 13-6M3 23l13 6 13-6"/>'), el("span", "", "Node Gallery"));
+    brand.append(svg('<path d="m3 9 13-6 13 6-13 6L3 9Z"/><path d="m3 16 13 6 13-6M3 23l13 6 13-6"/>'), el("span", "", "ModelVault"));
 
     this.tabs = el("nav", "ng-tabs");
     this.tabButtons = {};
@@ -686,7 +686,7 @@ class GalleryApp {
     } else if (this.view === "downloads") {
       const active = this.downloadItems.filter((job) => ["queued", "downloading"].includes(job.status)).length;
       addGroup("Queue", el("div", "ng-note", `${active} active · ${this.downloadItems.length - active} finished`));
-      addGroup("History", el("div", "ng-note", "Stored locally by Node Gallery."));
+      addGroup("History", el("div", "ng-note", "Stored locally by ModelVault."));
     } else {
       addGroup("Settings", el("div", "ng-note", "Civitai key and download folders are stored in your ComfyUI user folder."));
     }

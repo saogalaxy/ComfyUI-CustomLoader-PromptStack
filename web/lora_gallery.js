@@ -1013,7 +1013,7 @@ function renderBrowserSidebar(node) {
     const note = document.createElement("div");
     note.className = "ill-sidebar-note";
     note.textContent = ui.mode === "downloads"
-      ? "This history is stored locally by Node Gallery."
+      ? "This history is stored locally by ModelVault."
       : "Civitai key and download folders are stored in your ComfyUI user folder.";
     ui.sidebar.appendChild(note);
     return;
