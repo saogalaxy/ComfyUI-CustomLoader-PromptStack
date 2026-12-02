@@ -1,18 +1,18 @@
-﻿# ComfyUI Custom Loader + Prompt Stack
+﻿# ComfyUI Civitai Model Library – Gallery, Downloader & Prompt Stack
 
-Custom model loaders that show **preview image + activation/prompt info right on the node**, plus a prompt stacker node. Built around Illustrious-style sidecars, but loads **any model** ComfyUI supports.
+Make ComfyUI easier to use: **get models from Civitai and manage your library of models** without leaving the canvas. Browse Civitai (Discover, Photos), queue downloads straight into the right model folders, see what's installed, and stack LoRAs + saved prompts right on the node. Built around Illustrious-style sidecars, but loads **any model** ComfyUI supports.
 
 The Gallery browser is an independent implementation using Civitai's public API and ComfyUI's model folders. Civitai does not expose a personal download-history endpoint, so the **Downloads** view tracks jobs queued by this package locally.
 
 ## Nodes (`illustrious` category)
 
-- **Illustrious Checkpoint Loader** — loads a checkpoint, with `preview` (IMAGE) and `info` (STRING) outputs from the sidecar files.
-- **Illustrious LoRA Loader** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
-- **Illustrious LoRA Gallery** — the compact node shows the live LoRA stack and a collapsible saved-prompt tree; the **Prompt Builder** tree adds a selected prompt to the Prompt Stacker node on the canvas. Its launcher opens the full **Node Gallery** overlay: Discover, Photos, Local, Favorites, Downloads, and Settings, with a detail pane, kind tabs (Checkpoint/UNet/LoRA), base-model/tag/folder filters, and installed badges. Browse Civitai models or photos, queue downloads into the right model folder, favorite models into folders, and send a photo's prompt or its LoRA resources straight to the canvas stack. Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text; `activation` joins the stack.
-- **Illustrious Combined Stack Builder** — one node with both the LoRA stack and saved prompt stack in its compact view. Its Local/Civitai overlay manages LoRAs; the inline prompt tree adds saved prompts to the same node. Outputs model, clip, activation, info, and the combined prompt string. Existing Gallery and Prompt Stacker nodes remain available separately.
-- **Illustrious Full Stack Builder (Checkpoint + LoRA + Prompt)** — everything in one node: checkpoint loader with a compact preview card + collapsible info on top, the live LoRA stack, and the saved prompt stack. Adds a `merge_activation` toggle (prepends LoRA triggers into `prompt` so no Concat node is needed) and a `neg_prompt` output — tick any stacked prompt to **neg** to route it there instead of `prompt`.
-- **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). Entries route **pos**/**neg** per row; the node outputs both `prompt` and `neg_prompt` joined with your chosen separator. The library is saved in ComfyUI's user folder.
-- **Illustrious Model Info** — read a checkpoint/LoRA preview + activation + info text without loading weights.
+- **Checkpoint Loader with Preview** — loads a checkpoint, with `preview` (IMAGE) and `info` (STRING) outputs from the sidecar files.
+- **LoRA Loader with Preview + Triggers** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
+- **LoRA Gallery Browser** — the compact node shows the live LoRA stack and a collapsible saved-prompt tree; the **Prompt Builder** tree adds a selected prompt to the Prompt Stacker node on the canvas. Its launcher opens the full **Node Gallery** overlay: Discover, Photos, Local, Favorites, Downloads, and Settings, with a detail pane, kind tabs (Checkpoint/UNet/LoRA), base-model/tag/folder filters, and installed badges. Browse Civitai models or photos, queue downloads into the right model folder, favorite models into folders, and send a photo's prompt or its LoRA resources straight to the canvas stack. Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text; `activation` joins the stack.
+- **Combined Stack (LoRA + Prompt Builder)** — one node with both the LoRA stack and saved prompt stack in its compact view. Its Local/Civitai overlay manages LoRAs; the inline prompt tree adds saved prompts to the same node. Outputs model, clip, activation, info, and the combined prompt string. Existing Gallery and Prompt Stacker nodes remain available separately.
+- **Full Stack (Checkpoint + LoRA + Prompt)** — everything in one node: checkpoint loader with a compact preview card + collapsible info on top, the live LoRA stack, and the saved prompt stack. Adds a `merge_activation` toggle (prepends LoRA triggers into `prompt` so no Concat node is needed) and a `neg_prompt` output — tick any stacked prompt to **neg** to route it there instead of `prompt`.
+- **Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). Entries route **pos**/**neg** per row; the node outputs both `prompt` and `neg_prompt` joined with your chosen separator. The library is saved in ComfyUI's user folder.
+- **Model Info Reader** — read a checkpoint/LoRA preview + activation + info text without loading weights.
 
 ## Sidecars (read from next to each model file)
 
@@ -58,7 +58,7 @@ The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecar
 
 ## Install
 
-- **ComfyUI Manager / registry**: search `Node Gallery + Prompt Stack` (once published).
+- **ComfyUI Manager / registry**: search `Civitai Model Library + Prompt Stack` (once published).
 - **Manual**: copy this folder into `ComfyUI/custom_nodes/`, restart ComfyUI.
 
 ## Restart

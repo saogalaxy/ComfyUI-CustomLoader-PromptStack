@@ -1,7 +1,7 @@
 [project]
-name = "ComfyUI-CustomLoader-PromptStack"
-version = "1.3.0"
-description = "Custom model checkpoint/LoRA loaders with on-node previews and activation info, plus a prompt stacker node. Works with any model."
+name = "ComfyUI-Civitai-Model-Library"
+version = "1.4.0"
+description = "Make ComfyUI easier: browse and download models from Civitai, manage your local model library, and stack LoRAs + saved prompts on the node. Checkpoint/LoRA loaders with previews and trigger words, gallery browser (Discover, Photos, Local, Favorites, Downloads), prompt library, and all-in-one stacker nodes."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -21,6 +21,6 @@ Repository = "https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack"
 
 [tool.comfy]
 PublisherId = "saogalaxy"
-DisplayName = "Node Gallery + Prompt Stack"
+DisplayName = "Civitai Model Library + Prompt Stack"
 Icon = "https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/icon.svg"
 Banner = "https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/banner.svg"

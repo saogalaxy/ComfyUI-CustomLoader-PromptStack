@@ -388,11 +388,11 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "IllustriousCheckpointLoader": "Illustrious Checkpoint Loader (preview + info)",
-    "IllustriousLoraLoader": "Illustrious LoRA Loader (preview + info)",
-    "IllustriousLoraGallery": "Illustrious LoRA Gallery",
-    "IllustriousCombinedStacker": "Illustrious Combined Stack Builder",
-    "IllustriousFullStacker": "Illustrious Full Stack Builder (Checkpoint + LoRA + Prompt)",
-    "IllustriousPromptStacker": "Illustrious Prompt Stacker",
-    "IllustriousModelInfo": "Illustrious Model Info",
+    "IllustriousCheckpointLoader": "Civitai Library: Checkpoint Loader with Preview",
+    "IllustriousLoraLoader": "Civitai Library: LoRA Loader with Preview + Triggers",
+    "IllustriousLoraGallery": "Civitai Library: LoRA Gallery Browser",
+    "IllustriousCombinedStacker": "Civitai Library: Combined Stack (LoRA + Prompt Builder)",
+    "IllustriousFullStacker": "Civitai Library: Full Stack (Checkpoint + LoRA + Prompt)",
+    "IllustriousPromptStacker": "Civitai Library: Prompt Stacker",
+    "IllustriousModelInfo": "Civitai Library: Model Info Reader",
 }
