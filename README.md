@@ -10,7 +10,8 @@ The Gallery browser is an independent implementation using Civitai's public API 
 - **Illustrious LoRA Loader** — one LoRA with model/clip strengths, on-node preview and trigger presets. Outputs `activation` STRING you can concat into prompts.
 - **Illustrious LoRA Gallery** — the compact node shows the live LoRA stack and a collapsible saved-prompt tree; the **Prompt Builder** tree adds a selected prompt to the Prompt Stacker node on the canvas. Its launcher opens the full **Node Gallery** overlay: Discover, Photos, Local, Favorites, Downloads, and Settings, with a detail pane, kind tabs (Checkpoint/UNet/LoRA), base-model/tag/folder filters, and installed badges. Browse Civitai models or photos, queue downloads into the right model folder, favorite models into folders, and send a photo's prompt or its LoRA resources straight to the canvas stack. Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text; `activation` joins the stack.
 - **Illustrious Combined Stack Builder** — one node with both the LoRA stack and saved prompt stack in its compact view. Its Local/Civitai overlay manages LoRAs; the inline prompt tree adds saved prompts to the same node. Outputs model, clip, activation, info, and the combined prompt string. Existing Gallery and Prompt Stacker nodes remain available separately.
-- **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). The `prompt` output joins the stack with your chosen separator. The library is saved in ComfyUI's user folder.
+- **Illustrious Full Stack Builder (Checkpoint + LoRA + Prompt)** — everything in one node: checkpoint loader with a compact preview card + collapsible info on top, the live LoRA stack, and the saved prompt stack. Adds a `merge_activation` toggle (prepends LoRA triggers into `prompt` so no Concat node is needed) and a `neg_prompt` output — tick any stacked prompt to **neg** to route it there instead of `prompt`.
+- **Illustrious Prompt Stacker** — its own node. Browse saved text prompts in a group tree, filter them by tags, click to stack them, refresh the library from disk, and save edited live stack entries back into their saved prompt (or add new entries to the open group). Entries route **pos**/**neg** per row; the node outputs both `prompt` and `neg_prompt` joined with your chosen separator. The library is saved in ComfyUI's user folder.
 - **Illustrious Model Info** — read a checkpoint/LoRA preview + activation + info text without loading weights.
 
 ## Sidecars (read from next to each model file)
@@ -23,9 +24,27 @@ Any model works; models with sidecars show previews and trigger info, models wit
 
 The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. Discover, Photos, Local, Favorites, Downloads, and Settings all use this package's own backend, so CivitaiManager is not required and can be uninstalled.
 
-## Example workflow
+## Example workflows
 
-[`workflows/illustrious-app-mode.json`](workflows/illustrious-app-mode.json) — the App Mode setup from the screenshots below: checkpoint loader with preview panel, LoRA gallery stacking, and prompt stacker feeding the sampler. Import it via the ComfyUI menu (model names in the file are examples; point the loaders at your own files).
+`example_workflows/` walks from single nodes up to the all-in-one stacker. Every file is validated against a live backend — import one via the ComfyUI menu (model names are examples; point the loaders at your own files).
+
+| File | What it shows |
+|---|---|
+| `01_checkpoint_loader_basic.json` | Checkpoint loader with preview + info panel, straight into sampler → decode → save. |
+| `02_lora_loader_basic.json` | One LoRA with strengths + trigger text; `activation` concatenated into the positive. |
+| `03_lora_gallery_basic.json` | LoRA Gallery stack node feeding model/clip/activation. |
+| `04_prompt_stacker_basic.json` | Saved prompt library stacked into `prompt`, wired straight to the positive text. |
+| `05_combined_stacker_basic.json` | Checkpoint + Combined Stacker (LoRA + prompt stacks, merge off, concat kept). |
+| `06_full_stacker_basic.json` | The Full Stacker alone: merge ON (no concat), `prompt` → positive, `neg_prompt` (neg-ticked entry) → negative. |
+| `07_model_info_basic.json` | Model Info reads preview without loading weights. |
+
+![Checkpoint loader example](img/example-01-checkpoint-loader.png)
+![LoRA loader example](img/example-02-lora-loader.png)
+![LoRA gallery example](img/example-03-lora-gallery.png)
+![Prompt stacker example](img/example-04-prompt-stacker.png)
+![Combined stacker example](img/example-05-combined-stacker.png)
+![Full stacker example](img/example-06-full-stacker.png)
+![Model info example](img/example-07-model-info.png)
 
 ## Screenshots
 

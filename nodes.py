@@ -337,13 +337,13 @@ class IllustriousPromptStacker:
             }
         }
 
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("prompt",)
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("prompt", "neg_prompt")
     FUNCTION = "join"
     CATEGORY = "illustrious"
 
     def join(self, separator, stack="[]"):
-        return (join_prompt_stack(stack, separator),)
+        return (join_prompt_stack(stack, separator), join_neg_stack(stack, separator))
 
 
 class IllustriousModelInfo:
