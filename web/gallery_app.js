@@ -2310,13 +2310,15 @@ class GalleryApp {
       block.appendChild(el("h3", "", "Generation resources"));
       const list = el("div", "ng-resource-list");
       for (const resource of photo.resources) {
-        const label = resource.name || resource.modelVersionId || resource.modelId || "resource";
+        const label = resource.name || `version ${resource.modelVersionId || ""}` || `model ${resource.modelId || ""}` || "resource";
         const matched = this.findLocalResource(resource);
-        const row = el("div", "ng-resource");
-        row.append(
-          el("span", "", label),
-          el("small", "", [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : ""].filter(Boolean).join(" · ")),
-        );
+        // link back into Discover + Civitai page + add-to-stack
+        const row = el("button", "ng-resource ng-resource-click", "");
+        row.type = "button";
+        row.title = `Find ${label} in Discover`;
+        const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", resource.modelVersionId ? `v${resource.modelVersionId}` : "", resource.modelId ? `m${resource.modelId}` : ""].filter(Boolean).join(" · ");
+        row.append(el("span", "", label), el("small", "", meta), el("span", "ng-resource-link", "→ Discover"));
+        row.addEventListener("click", () => this.openPhotoResourceInDiscover(resource));
         list.appendChild(row);
       }
       block.appendChild(list);
@@ -2859,6 +2861,20 @@ class GalleryApp {
         || normalizeName(item.name).includes(name)
         || name.includes(normalizeName(item.label));
     }) || null;
+  }
+
+  // Fork parity: open a photo's generation resource in Discover.
+  openPhotoResourceInDiscover(resource) {
+    const name = resource.name || "";
+    // match a local/queued entry by version id first
+    const versionId = String(resource.modelVersionId || "");
+    const local = this.findLocalResource(resource);
+    if (name) { this.query = name; }
+    else if (local?.name) { this.query = local.name; }
+    else if (versionId) { this.query = versionId; }
+    this.setView("discover");
+    if (this.view === "discover") this.loadDiscover(true);
+    this.setStatus(`Searching Discover for ${this.query || versionId || "resource"}`);
   }
 
   addPhotoResources(photo) {
