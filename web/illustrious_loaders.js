@@ -36,16 +36,27 @@ function hideWidget(widget) {
   widget.computeSize = () => [0, -4];
 }
 
-// Keep the checkpoint card near the top of the node body (widget order
-// drives DOM-widget paint order). Anchored just under the ckpt combo.
+// Keep the checkpoint card visually near the top of the node body WITHOUT
+// reordering node.widgets: widgets_values serializes in widget-array order,
+// so moving the widget would shift saved values onto the wrong widgets on
+// the next load (prompt_separator receiving LoRA JSON = input errors).
+// DOM-only move: both the preview card and the gallery are DOM widgets, so
+// inserting the preview element before the gallery element paints it on top
+// while serialization order stays [ckpt, lora, sep, prompt, gallery, preview].
 function dockPreviewTop(node) {
   try {
     const widgets = node.widgets || [];
-    const idx = widgets.findIndex((w) => w?.name === "ill_preview_panel");
-    if (idx < 0) return;
-    const [panel] = widgets.splice(idx, 1);
-    const anchor = widgets.findIndex((w) => w?.name === "ckpt_name");
-    widgets.splice(anchor >= 0 ? anchor + 1 : 0, 0, panel);
+    const panel = widgets.find((w) => w?.name === "ill_preview_panel");
+    const gallery = widgets.find((w) => w?.name === "ill_lora_gallery");
+    const panelEl = panel?.element || panel?.inputEl || null;
+    const galleryEl = gallery?.element || gallery?.inputEl || null;
+    if (panelEl && galleryEl && panelEl.parentElement === galleryEl.parentElement && panelEl.nextSibling !== galleryEl) {
+      galleryEl.parentElement.insertBefore(panelEl, galleryEl);
+    } else if (panelEl?.parentElement && galleryEl && panelEl.parentElement !== galleryEl.parentElement) {
+      // Different containers (frontend version differences): prepend in its own
+      // container so it still paints above the gallery block.
+      panelEl.parentElement.prepend(panelEl);
+    }
     node.setDirtyCanvas?.(true, true);
   } catch { /* layout stays as-is */ }
 }
