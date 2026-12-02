@@ -237,6 +237,7 @@ class GalleryApp {
     this.photoError = "";
     this.photoResourceDetails = {};
     this.photoResourceLoadingId = "";
+    this.savePromptFor = null;
     this.localItems = { loras: null, checkpoints: null, unet: null };
     this.localLoadingKinds = new Set();
     this.localAllRequested = false;
@@ -2239,34 +2240,119 @@ class GalleryApp {
   // Fork parity: save a photo's prompt into the saved-prompt library with a
   // title + prompt group (uses shared __illPromptStackAPI.postAction).
   async savePhotoPromptToLibrary(photo) {
+    const form = document.querySelector(".ng-detail .ng-save-prompt-form");
+    const titleInput = form?.querySelector('input[name="ng-save-title"]');
+    const groupSelect = form?.querySelector('select[name="ng-save-group"]');
+    const newGroupInput = form?.querySelector('input[name="ng-save-new-group"]');
+    const status = form?.querySelector(".ng-save-status");
     const api = window.__illPromptStackAPI;
-    if (typeof api?.postAction !== "function") { this.setStatus("Prompt library unavailable", true); return; }
-    if (!String(photo.prompt || "").trim()) { this.setStatus("This photo has no saved prompt", true); return; }
-    const fallbackTitle = `@${photo.username || "photo"} ${photo.id || ""}`.trim();
-    const title = window.prompt("Title for saved prompt", fallbackTitle);
-    if (title == null || !title.trim()) return;
-    // group picker: offer existing groups
-    let group = "";
+    if (typeof api?.postAction !== "function") {
+      if (status) status.textContent = "Prompt library unavailable";
+      else this.setStatus("Prompt library unavailable", true);
+      return;
+    }
+    const title = String(titleInput?.value || "").trim();
+    if (!title) {
+      if (status) status.textContent = "Type a title first";
+      return;
+    }
+    if (status) status.textContent = "Saving…";
     try {
-      const lib = await api.getLibrary(true);
-      const groups = (lib?.groups || []).map((g) => `${g.name}`);
-      const choice = window.prompt(`Prompt group (blank = no group)${groups.length ? `\nExisting: ${groups.join(", ")}` : ""}`, "");
-      if (choice == null) return;
-      group = choice.trim();
-      let groupId = "";
-      if (group) {
-        let match = (lib?.groups || []).find((g) => String(g.name).toLowerCase() === group.toLowerCase());
-        if (!match) {
-          await api.postAction({ action: "add_group", name: group, parent: "" });
-          const reloaded = await api.getLibrary(true);
-          match = (reloaded?.groups || []).find((g) => String(g.name).toLowerCase() === group.toLowerCase());
-        }
-        groupId = match?.id || "";
+      let groupId = String(groupSelect?.value || "");
+      const newGroup = String(newGroupInput?.value || "").trim();
+      if (newGroup) {
+        await api.postAction({ action: "add_group", name: newGroup, parent: "" });
+        const reloaded = await api.getLibrary(true);
+        groupId = String((reloaded?.groups || []).find((g) => String(g.name).toLowerCase() === newGroup.toLowerCase())?.id || "");
       }
-      await api.postAction({ action: "add_prompt", name: title.trim(), text: photo.prompt, group: groupId, tags: [] });
+      await api.postAction({ action: "add_prompt", name: title, text: photo.prompt, group: groupId, tags: [] });
       await api.reloadLibrary?.(true);
-      this.setStatus(`Saved “${title.trim()}” to the prompt library${group ? ` in ${group}` : ""}`);
-    } catch (error) { this.setStatus(String(error?.message || error), true); }
+      this.savePromptFor = null;
+      this.renderDetail();
+      this.setStatus(`Saved “${title}” to the prompt library`);
+    } catch (error) {
+      if (status) status.textContent = String(error?.message || error);
+      else this.setStatus(String(error?.message || error), true);
+    }
+  }
+
+  renderSavePromptForm(photo) {
+    // Inline save-to-library form (no window.prompt popups).
+    const api = window.__illPromptStackAPI;
+    const form = el("div", "ng-save-prompt-form");
+    const title = el("input", "ng-input ng-mini-input");
+    title.type = "text"; title.name = "ng-save-title";
+    title.placeholder = "Title for saved prompt";
+    title.value = `@${photo.username || "photo"} ${photo.id || ""}`.trim();
+    const group = el("select", "ng-select ng-mini-select");
+    group.name = "ng-save-group";
+    group.appendChild(new Option("All / no group", ""));
+    const fresh = el("input", "ng-input ng-mini-input");
+    fresh.type = "text"; fresh.name = "ng-save-new-group";
+    fresh.placeholder = "or new group name";
+    const status = el("span", "ng-note ng-save-status", "");
+    const row = el("div", "ng-download-box");
+    const save = button("Save prompt", () => this.savePhotoPromptToLibrary(photo), "ng-primary");
+    const cancel = button("Cancel", () => { this.savePromptFor = null; this.renderDetail(); }, "ng-button");
+    row.append(save, cancel, status);
+    form.append(
+      el("label", "ng-field-label", "Title"),
+      title,
+      el("label", "ng-field-label", "Prompt group"),
+      group,
+      fresh,
+      row,
+    );
+    // Fill groups without rebuilding (keeps the typed title).
+    if (typeof api?.getLibrary === "function") {
+      api.getLibrary(false).then((lib) => {
+        if (!group.isConnected) return;
+        for (const g of lib?.groups || []) {
+          if (!g?.id) continue;
+          group.appendChild(new Option(String(g.name || "group"), String(g.id)));
+        }
+      }).catch(() => {});
+    }
+    return form;
+  }
+
+  renderMiniPromptStack() {
+    // Mini prompt stacker: shows the canvas prompt stack so Use prompt visibly fills it in.
+    const panel = el("div", "ng-stack-panel");
+    const target = this.promptTargetNode();
+    const stack = Array.isArray(target?.__illPromptStack) ? target.__illPromptStack : [];
+    panel.appendChild(el("div", "ng-stack-head", `Prompt stack · ${stack.filter((item) => item?.on !== false).length} enabled`));
+    if (!target) {
+      panel.appendChild(el("div", "ng-note", "Add an Illustrious Prompt Stacker or Combined Stack Builder to use prompts."));
+      return panel;
+    }
+    if (!stack.length) {
+      panel.appendChild(el("div", "ng-note", "No prompts stacked yet. Use prompt adds this photo's prompt here."));
+      return panel;
+    }
+    const api = window.__illPromptStackAPI;
+    const write = () => {
+      try {
+        const widget = api?.stackWidget?.(target);
+        if (widget) widget.value = JSON.stringify(stack);
+        target.setDirtyCanvas?.(true, true);
+        if (target.type === "IllustriousCombinedStacker") window.__illGalleryAPI?.refreshPromptStack?.(target);
+      } catch { /* keep the entry; canvas syncs on next interaction */ }
+    };
+    stack.forEach((item, index) => {
+      const row = el("div", "ng-stack-row");
+      const enabled = el("input");
+      enabled.type = "checkbox";
+      enabled.checked = item?.on !== false;
+      enabled.title = "Include this prompt";
+      enabled.addEventListener("change", () => { item.on = enabled.checked; write(); this.renderDetail(); });
+      const label = el("span", "ng-stack-name", `${item?.name || "prompt"}`);
+      label.title = String(item?.text || "");
+      row.append(enabled, label);
+      row.appendChild(button("×", () => { stack.splice(index, 1); write(); this.renderDetail(); }, "ng-mini"));
+      panel.appendChild(row);
+    });
+    return panel;
   }
 
   renderPhotoDetail(photo) {
@@ -2314,7 +2400,10 @@ class GalleryApp {
       button("Use prompt", () => this.usePhotoPrompt(photo), "ng-primary"),
       button("Add resources", () => this.addPhotoResources(photo), "ng-button"),
       button("Copy prompt", () => this.copyPhotoPrompt(photo), "ng-button"),
-      ...(photo.prompt ? [button("Save prompt to library", () => this.savePhotoPromptToLibrary(photo), "ng-button")] : []),
+      ...(photo.prompt ? [button(this.savePromptFor === String(photo.id) ? "Hide save form" : "Save prompt to library", () => {
+        this.savePromptFor = this.savePromptFor === String(photo.id) ? null : String(photo.id);
+        this.renderDetail();
+      }, "ng-button")] : []),
       button("Mute creator", () => this.muteCreator(photo.username), "ng-button"),
       ...(photo.pageUrl ? [button("Open on Civitai", () => window.open(civitaiRed(photo.pageUrl), "_blank", "noopener"), "ng-button")] : []),
     );
@@ -2324,6 +2413,9 @@ class GalleryApp {
       const block = el("div", "ng-prompt-block");
       block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", photo.prompt));
       wrap.appendChild(block);
+    }
+    if (this.savePromptFor === String(photo.id) && photo.prompt) {
+      wrap.appendChild(this.renderSavePromptForm(photo));
     }
     if (photo.negative) {
       const block = el("div", "ng-prompt-block");
@@ -2375,6 +2467,9 @@ class GalleryApp {
       block.appendChild(button(`Browse ${photo.baseModel} checkpoints`, () => { this.query = ""; this.baseModel = photo.baseModel; this.persist(); this.setView("discover"); }, "ng-button"));
       wrap.appendChild(block);
     }
+    // Mini stackers: LoRA stack fills in via Add resources, prompt stack via Use prompt.
+    wrap.appendChild(this.renderStackPanel());
+    wrap.appendChild(this.renderMiniPromptStack());
     return wrap;
   }
 
@@ -3080,6 +3175,7 @@ class GalleryApp {
 
   selectPhoto(photo) {
     this.selected.photo = photo;
+    this.savePromptFor = null;
     this.renderResults();
     this.renderDetail();
     if (photo) void this.loadPhotoResourceDetails(photo);
@@ -3191,6 +3287,7 @@ class GalleryApp {
       text: photo.prompt,
     });
     this.setStatus(pushed ? "Prompt added to the prompt stack" : "Could not add that prompt", !pushed);
+    if (pushed) this.renderDetail();
   }
 
   copyPhotoPrompt(photo) {
@@ -3437,6 +3534,9 @@ function ensureStyle() {
     .ng-hint { color:#8a94a3; font-size:10px; line-height:1.45; margin:0; }
     .ng-new-folder-row { display:flex; gap:6px; }
     .ng-new-folder-row .ng-input { flex:1 1 auto; }
+    .ng-save-prompt-form { display:flex; flex-direction:column; gap:6px; padding:0 15px 12px; }
+    .ng-save-prompt-form .ng-field-label { padding:0; }
+    .ng-save-status { align-self:center; }
     .ng-resource.is-static { cursor:default; opacity:.85; }
     .ng-resource-installed { color:#7fd6a4; font-size:10px; }
     .ng-resource-link { align-self:flex-end; color:#66a8ff; font-size:10px; white-space:nowrap; }
