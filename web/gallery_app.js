@@ -2129,11 +2129,13 @@ class GalleryApp {
         // style as the Discover/Photos resource lists.
         const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : (resource.modelVersionId || resource.modelId || "resource");
         const matched = this.findLocalResource({ ...resource, name: label });
-        const row = el("button", "ng-resource ng-resource-click", "");
+        const row = el("button", "ng-resource ng-resource-click ng-resource-row", "");
         row.type = "button";
         row.title = `Add ${label} to a stacker${matched ? " (installed)" : ""}`;
         const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", resource.modelVersionId ? `v${resource.modelVersionId}` : "", resource.modelId ? `m${resource.modelId}` : ""].filter(Boolean).join(" · ");
-        row.append(el("span", "", label), el("small", "", meta), el("span", "ng-resource-link", "→ Stack"));
+        const bodyR = el("div", "ng-resource-row-body");
+        bodyR.append(el("span", "", label), el("small", "", meta));
+        row.append(this.resThumb(label, matched?.preview_url), bodyR, el("span", "ng-resource-link", "→ Stack"));
         row.addEventListener("click", () => this.addAssetResourceToStack({ ...resource, name: label }));
         list.appendChild(row);
       }
@@ -2703,18 +2705,22 @@ class GalleryApp {
           : resource.name || (versionId ? `${resource.type || "Model"} · version ${versionId}` : `model ${resource.modelId || ""}`) || "resource";
         const matched = this.findLocalResource(resource);
         if (!supported) {
-          const row = el("div", "ng-resource is-static");
+          const row = el("div", "ng-resource is-static ng-resource-row");
           const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", versionId ? `v${versionId}` : ""].filter(Boolean).join(" · ");
-          row.append(el("span", "", label), el("small", "", meta));
+          const bodyR = el("div", "ng-resource-row-body");
+          bodyR.append(el("span", "", label), el("small", "", meta));
+          row.append(this.resThumb(label, matched?.preview_url), bodyR);
           list.appendChild(row);
           continue;
         }
         // link back into Discover: open the exact model + version
-        const row = el("button", "ng-resource ng-resource-click", "");
+        const row = el("button", "ng-resource ng-resource-click ng-resource-row", "");
         row.type = "button";
         row.title = `Open ${resolved.model_name || label} in Discover`;
         const meta = [resolved.model_type || resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", versionId ? `v${versionId}` : ""].filter(Boolean).join(" · ");
-        row.append(el("span", "", label), el("small", "", meta), el("span", "ng-resource-link", "→ Discover"));
+        const bodyR = el("div", "ng-resource-row-body");
+        bodyR.append(el("span", "", label), el("small", "", meta));
+        row.append(this.resThumb(label, matched?.preview_url), bodyR, el("span", "ng-resource-link", "→ Discover"));
         row.addEventListener("click", () => this.openPhotoResourceInDiscover(resource));
         list.appendChild(row);
       }
@@ -3582,6 +3588,20 @@ class GalleryApp {
     if (photo) void this.loadPhotoResourceDetails(photo);
   }
 
+  // Mini-card thumbnail for a generation resource: local preview when the
+  // model is installed, otherwise an initial-letter placeholder.
+  resThumb(label, previewUrl) {
+    if (previewUrl) {
+      const img = el("img", "ng-stack-thumb");
+      img.alt = "";
+      img.loading = "lazy";
+      img.src = previewUrl;
+      img.addEventListener("error", () => img.replaceWith(el("div", "ng-card-placeholder ng-stack-thumb", String(label || "?").slice(0, 1).toUpperCase())));
+      return img;
+    }
+    return el("div", "ng-card-placeholder ng-stack-thumb", String(label || "?").slice(0, 1).toUpperCase());
+  }
+
   // Fork parity: open a photo's generation resource in Discover (exact model).
   async openPhotoResourceInDiscover(resource) {
     const versionId = String(resource.modelVersionId || "");
@@ -3829,6 +3849,10 @@ function ensureStyle() {
     .ng-card-art { position:relative; height:185px; overflow:hidden; background:linear-gradient(145deg,#2c4457,#71576a 55%,#28203d); }
     .ng-card-art img { width:100%; height:100%; object-fit:cover; display:block; }
     .ng-card-placeholder { width:100%; height:100%; display:grid; place-items:center; color:#cbd7e6; font-size:38px; font-weight:750; background:linear-gradient(145deg,#25394b,#4b3a4d); }
+    .ng-card-placeholder.ng-stack-thumb { font-size:15px; }
+    .ng-resource.ng-resource-row { flex-direction:row; align-items:center; }
+    .ng-resource-row-body { flex:1 1 auto; display:flex; flex-direction:column; gap:2px; min-width:0; }
+    .ng-resource-row-body span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ng-badge { position:absolute; top:8px; left:8px; padding:4px 7px; border-radius:5px; background:#151a20e8; color:#d7e7fa; font-size:9px; font-weight:700; max-width:70%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ng-installed { position:absolute; top:8px; right:8px; padding:4px 7px; border-radius:5px; background:#129666; color:#fff; font-size:9px; font-weight:700; }
     .ng-card-art .ng-star + .ng-installed { display:none; }
