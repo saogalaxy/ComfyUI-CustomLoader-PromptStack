@@ -3767,7 +3767,10 @@ function ensureStyle() {
     .ng-kind.active { color:#fff; background:#2b3542; box-shadow:inset 0 0 0 1px #465466; }
     .ng-search { flex:1; min-width:120px; height:38px; padding:0 11px; border:1px solid #394351; border-radius:8px; background:#202630; color:#e8edf5; outline:0; }
     .ng-search:focus, .ng-select:focus, .ng-input:focus { border-color:#66a8ff; }
-    .ng-select, .ng-input { width:100%; height:36px; padding:0 9px; border:1px solid #384250; border-radius:7px; background:#202630; color:#e8edf5; outline:0; }
+    .ng-select, .ng-input { width:100%; height:36px; padding:0 9px; border:1px solid #384250; border-radius:7px; background:#202630; color:#e8edf5; outline:0; font-weight:400; }
+    .ng-select { font-size:12px; }
+    select.ng-mini-select, .ng-select.ng-mini-select { height:30px; padding:0 7px; font-size:11px; font-weight:400; }
+    .ng-select option { font-weight:400; }
     .ng-small-select { width:145px; }
     .ng-status { margin-left:auto; color:#9aa5b4; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:250px; }
     .ng-chips { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:0 16px 10px; border-bottom:1px solid #303844; }
