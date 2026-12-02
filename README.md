@@ -1,4 +1,6 @@
-﻿# ComfyUI Civitai Model Library – Gallery, Downloader & Prompt Stack
+﻿# ModelVault — Civitai Model Library, Gallery, Downloader & Prompt Stack
+
+![ModelVault](banner.png)
 
 Make ComfyUI easier to use: **get models from Civitai and manage your library of models** without leaving the canvas. Browse Civitai (Discover, Photos), queue downloads straight into the right model folders, see what's installed, and stack LoRAs + saved prompts right on the node. Built around Illustrious-style sidecars, but loads **any model** ComfyUI supports.
 
@@ -58,7 +60,7 @@ The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecar
 
 ## Install
 
-- **ComfyUI Manager / registry**: search `Civitai Model Library + Prompt Stack` (once published).
+- **ComfyUI Manager / registry**: search `ModelVault` (once the 1.4.1 update below is published).
 - **Manual**: copy this folder into `ComfyUI/custom_nodes/`, restart ComfyUI.
 
 ## Restart
