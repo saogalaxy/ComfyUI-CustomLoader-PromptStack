@@ -1796,22 +1796,7 @@ class GalleryApp {
   // Editable trigger-word block with saved presets (clean-room fork parity).
   renderTriggerEditor(item, kind, triggerWords) {
     const block = el("div", "ng-trigger-block");
-    // Collapsible like the mini stackers so the panel stays uncluttered.
-    const head = el("button", "ng-trigger-head", "");
-    head.type = "button";
-    const headLabel = el("h3", "", "Trigger words");
-    const headCaret = el("span", "ng-trigger-caret", "▸");
-    head.append(headLabel, headCaret);
-    head.title = "Show trigger editor";
-    block.appendChild(head);
-    const body = el("div", "ng-trigger-body");
-    body.hidden = true;
-    head.addEventListener("click", () => {
-      body.hidden = !body.hidden;
-      headCaret.textContent = body.hidden ? "▸" : "▾";
-      head.title = body.hidden ? "Show trigger editor" : "Hide trigger editor";
-    });
-    // Mini card of the selected model, in mini stacker row style.
+    // Mini card of the selected model sits on top, always visible.
     const card = el("div", "ng-stack-row ng-trigger-card");
     if (item.preview_url) {
       const thumb = el("img", "ng-stack-thumb");
@@ -1828,7 +1813,23 @@ class GalleryApp {
     const cardMeta = [item.base_model, item.size ? sizeLabel(item.size / 1024) : "", item.folder && item.folder !== "model root" ? item.folder : ""].filter(Boolean).join(" · ");
     if (cardMeta) cardBody.appendChild(el("div", "ng-stack-sub", cardMeta));
     card.appendChild(cardBody);
-    body.appendChild(card);
+    block.appendChild(card);
+    // Trigger text expands below the card, just like the Triggers toggle
+    // on mini stacker rows.
+    const head = el("button", "ng-trigger-head", "");
+    head.type = "button";
+    const headLabel = el("h3", "", "Trigger words");
+    const headCaret = el("span", "ng-trigger-caret", "▸");
+    head.append(headLabel, headCaret);
+    head.title = "Show trigger editor";
+    block.appendChild(head);
+    const body = el("div", "ng-trigger-body");
+    body.hidden = true;
+    head.addEventListener("click", () => {
+      body.hidden = !body.hidden;
+      headCaret.textContent = body.hidden ? "▸" : "▾";
+      head.title = body.hidden ? "Show trigger editor" : "Hide trigger editor";
+    });
     const ta = el("textarea", "ng-input ng-trigger-text");
     ta.rows = 2;
     ta.value = item.activation_text || (triggerWords || []).join(", ");
