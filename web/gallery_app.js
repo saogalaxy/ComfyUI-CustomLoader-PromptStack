@@ -1218,6 +1218,48 @@ class GalleryApp {
 
   renderLocalGrid() {
     const items = this.filteredLocalItems();
+    if (this.localSelectMode === undefined) { this.localSelectMode = false; this.localSelected = new Set(); }
+    const bar = el("div", "ng-bulk-bar");
+    const toggle = button(this.localSelectMode ? "Cancel select" : "Select", () => {
+      this.localSelectMode = !this.localSelectMode;
+      this.localSelected = new Set();
+      this.renderResults();
+    }, "ng-mini");
+    bar.appendChild(toggle);
+    if (this.localSelectMode) {
+      const names = [...this.localSelected];
+      bar.appendChild(el("span", "ng-note", `${names.length} selected`));
+      const clear = button("Clear", () => { this.localSelected = new Set(); this.renderResults(); }, "ng-mini");
+      bar.appendChild(clear);
+      const dest = el("input", "ng-input ng-mini-input");
+      dest.type = "text"; dest.placeholder = "destination folder";
+      dest.value = this._bulkDest || "";
+      dest.addEventListener("input", () => { this._bulkDest = dest.value; });
+      bar.appendChild(dest);
+      const move = button("Move selected", async () => {
+        if (!names.length) { this.setStatus("Select models first", true); return; }
+        try {
+          const data = await postJson("/illustrious/gallery/local/bulk-move", { kind: this.kind, names, dest_folder: this._bulkDest || "" });
+          this.localSelected = new Set();
+          await this.loadLocal(true);
+          const failed = (data.failed || []).length;
+          this.setStatus(`Moved ${(data.moved || []).length}${failed ? `, ${failed} failed` : ""}`, failed > 0);
+        } catch (error) { this.setStatus(String(error?.message || error), true); }
+      }, "ng-mini");
+      const del = button("Delete selected", async () => {
+        if (!names.length) { this.setStatus("Select models first", true); return; }
+        if (!window.confirm(`Delete ${names.length} local model(s)? This removes the files and sidecars from disk.`)) return;
+        try {
+          const data = await postJson("/illustrious/gallery/local/bulk-delete", { kind: this.kind, names });
+          this.localSelected = new Set();
+          await this.loadLocal(true);
+          const failed = (data.failed || []).length;
+          this.setStatus(`Deleted ${(data.removed || []).length} file(s)${failed ? `, ${failed} failed` : ""}`, failed > 0);
+        } catch (error) { this.setStatus(String(error?.message || error), true); }
+      }, "ng-mini ng-danger-text");
+      bar.append(move, del);
+    }
+    this.results.appendChild(bar);
     if (!items.length) {
       this.results.appendChild(this.emptyState("No installed models matched these filters."));
       return;
@@ -1439,6 +1481,21 @@ class GalleryApp {
       art.appendChild(el("div", "ng-card-placeholder", (item.label || "?").slice(0, 1).toUpperCase()));
     }
     art.appendChild(el("span", "ng-installed", "Installed"));
+    if (this.localSelectMode) {
+      const check = el("input", "ng-select-box");
+      check.type = "checkbox";
+      check.checked = this.localSelected?.has(item.name);
+      check.title = "Select for bulk move / delete";
+      check.addEventListener("click", (event) => event.stopPropagation());
+      check.addEventListener("change", () => {
+        if (!this.localSelected) this.localSelected = new Set();
+        if (check.checked) this.localSelected.add(item.name);
+        else this.localSelected.delete(item.name);
+        this.renderResults();
+      });
+      art.appendChild(check);
+      if (this.localSelected?.has(item.name)) card.classList.add("selected");
+    }
     const favorite = this.favoriteForLocal(item);
     const star = el("button", "ng-star", favorite ? "★" : "☆");
     star.type = "button";
@@ -1907,6 +1964,146 @@ class GalleryApp {
     return block;
   }
 
+  // Civitai hash match box (fork parity): identify the file on Civitai and
+  // optionally save the .civitai.info sidecar.
+  renderMatchBox(item, kind) {
+    const box = el("div", "ng-trigger-block");
+    if (item.model_id || item.version_id) {
+      box.appendChild(el("div", `ng-match is-matched`,
+        `Civitai match: ${[item.model_id && `model ${item.model_id}`, item.version_id && `version ${item.version_id}`].filter(Boolean).join(" · ")}`));
+      return box;
+    }
+    box.appendChild(el("div", "ng-match is-unmatched", "Civitai not matched"));
+    box.appendChild(el("p", "ng-note", "Use the model file hash to find its Civitai page and metadata."));
+    const status = el("span", "ng-note");
+    const result = el("div", "ng-match-result");
+    const go = button("Match Civitai info", async () => {
+      status.textContent = "Hashing file and asking Civitai…";
+      result.replaceChildren();
+      try {
+        const data = await postJson("/illustrious/gallery/local/match", { kind, name: item.name });
+        if (!data.success) throw new Error(data.error || "No match");
+        this._match = { for: `${kind}/${item.name}`, model: data.model, version: data.version };
+        status.textContent = "";
+        this.renderDetail();
+      } catch (error) { status.textContent = String(error?.message || error); }
+    }, "ng-button");
+    box.append(go, status, result);
+    const cached = this._match && this._match.for === `${kind}/${item.name}` ? this._match : null;
+    if (cached) {
+      const { model, version } = cached;
+      result.appendChild(el("div", "ng-note", `${model.name || "Unknown model"}${version.name ? ` · ${version.name}` : ""}${version.baseModel ? ` · ${version.baseModel}` : ""}`));
+      const open = button("Open on Civitai", () => window.open(civitaiModelUrl(model.id, version.id), "_blank", "noopener"), "ng-button");
+      const save = button("Save match", async () => {
+        try {
+          await postJson("/illustrious/gallery/local/match-save", { kind, name: item.name, model, version });
+          this._match = null;
+          await this.loadLocal(true);
+          this.setStatus("Civitai match saved");
+          this.renderDetail();
+        } catch (error) { this.setStatus(String(error?.message || error), true); }
+      }, "ng-primary");
+      result.append(open, save);
+    }
+    return box;
+  }
+
+  // Generate preview section (fork parity): render with ComfyUI itself.
+  renderPreviewSection(item, kind) {
+    const state = this._previewUI || (this._previewUI = {});
+    const block = el("div", "ng-trigger-block");
+    const head = el("button", "ng-trigger-head", "");
+    head.type = "button";
+    head.append(el("h3", "", "Generate preview"), el("span", "ng-trigger-caret", state.open ? "▾" : "▸"));
+    block.appendChild(head);
+    const body = el("div", "ng-trigger-body");
+    body.hidden = !state.open;
+    head.title = state.open ? "Hide preview generator" : "Show preview generator";
+    head.addEventListener("click", () => { state.open = !state.open; this.renderDetail(); });
+    block.appendChild(body);
+    if (!state.open) return block;
+    const samplers = ["euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "lms", "dpm_fast", "dpm_adaptive", "dpmpp_2s_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "ddpm", "lcm", "ddim", "uni_pc", "uni_pc_bh2"];
+    const schedulers = ["normal", "karras", "exponential", "sgm_uniform", "simple", "ddim_uniform"];
+    const ckpts = (this.localItems.checkpoints || []).map((c) => c.name).filter(Boolean);
+    const field = (label, input) => { const wrap = el("label", "ng-field-label ng-path-field"); wrap.append(document.createTextNode(label), input); return wrap; };
+    const num = (value, min, max, step) => { const input = el("input", "ng-input ng-path-small"); input.type = "number"; input.value = value; if (min != null) input.min = min; if (max != null) input.max = max; if (step) input.step = step; return input; };
+    const text = (value, placeholder, rows = 2) => { const input = el("textarea", "ng-input ng-path-small"); input.rows = rows; input.value = value; input.placeholder = placeholder; return input; };
+    const sel = (options, value) => { const s = el("select", "ng-select ng-path-small"); for (const o of options) s.appendChild(new Option(o, o)); if (options.includes(value)) s.value = value; return s; };
+    const ckptSel = sel(ckpts.length ? ckpts : ["(loading checkpoints…)"], ckpts[0] || "");
+    const grid = el("div", "ng-path-grid");
+    const ckptField = el("label", "ng-field-label ng-path-full", "Checkpoint");
+    ckptField.appendChild(ckptSel);
+    grid.appendChild(ckptField);
+    const sModel = num(1, -10, 10, 0.05); const sClip = num(1, -10, 10, 0.05);
+    const smLabel = el("label", "ng-field-label", "LoRA strength (model)"); smLabel.appendChild(sModel);
+    const scLabel = el("label", "ng-field-label", "LoRA strength (clip)"); scLabel.appendChild(sClip);
+    if (kind !== "loras") { smLabel.style.display = "none"; scLabel.style.display = "none"; }
+    grid.append(smLabel, scLabel);
+    body.appendChild(grid);
+    const defaultPrompt = item.activation_text || (item.trained_words || []).join(", ") || "masterpiece, best quality, 1girl, looking at viewer, simple background";
+    const promptInput = text("", defaultPrompt, 3);
+    const promptLabel = el("label", "ng-field-label ng-path-full", "Prompt");
+    promptLabel.appendChild(promptInput);
+    body.appendChild(promptLabel);
+    body.appendChild(el("p", "ng-hint", "Using the default prompt template."));
+    const negInput = text("", "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality", 3);
+    const negLabel = el("label", "ng-field-label ng-path-full", "Negative prompt");
+    negLabel.appendChild(negInput);
+    body.appendChild(negLabel);
+    const dims = el("div", "ng-path-grid");
+    const wInput = num(832, 64, 2048, 8); const hInput = num(1216, 64, 2048, 8); const stepsInput = num(24, 1, 150, 1);
+    const wL = el("label", "ng-field-label", "Width"); wL.appendChild(wInput);
+    const hL = el("label", "ng-field-label", "Height"); hL.appendChild(hInput);
+    const sL = el("label", "ng-field-label", "Steps"); sL.appendChild(stepsInput);
+    dims.append(wL, hL, sL);
+    body.appendChild(dims);
+    const cfgRow = el("div", "ng-path-grid");
+    const cfgInput = num(5, 0, 50, 0.5);
+    const cfgL = el("label", "ng-field-label", "CFG"); cfgL.appendChild(cfgInput);
+    const seedInput = el("input", "ng-input ng-path-small");
+    seedInput.value = "random";
+    const seedL = el("label", "ng-field-label", "Seed"); seedL.appendChild(seedInput);
+    const randBtn = button("Random", () => { seedInput.value = String(Math.floor(Math.random() * 2 ** 32)); }, "ng-mini");
+    cfgRow.append(cfgL, seedL, randBtn);
+    body.appendChild(cfgRow);
+    const sampRow = el("div", "ng-path-grid");
+    const samplerSel = sel(samplers, "euler_ancestral");
+    const sampL = el("label", "ng-field-label", "Sampler"); sampL.appendChild(samplerSel);
+    const schedSel = sel(schedulers, "normal");
+    const schedL = el("label", "ng-field-label", "Scheduler"); schedL.appendChild(schedSel);
+    sampRow.append(sampL, schedL);
+    body.appendChild(sampRow);
+    const status = el("span", "ng-note");
+    const genBtn = button("Generate preview", async () => {
+      genBtn.disabled = true;
+      status.textContent = "Rendering with ComfyUI… (this can take a few minutes)";
+      try {
+        if (!this.localItems.checkpoints) await this.ensureAllLocal().catch(() => {});
+        const data = await postJson("/illustrious/gallery/preview-generate", {
+          kind, name: item.name,
+          checkpoint: ckptSel.value,
+          strength_model: Number(sModel.value), strength_clip: Number(sClip.value),
+          prompt: promptInput.value.trim(), negative: negInput.value.trim(),
+          width: Number(wInput.value), height: Number(hInput.value), steps: Number(stepsInput.value),
+          cfg: Number(cfgInput.value), seed: seedInput.value.trim() || "random",
+          sampler: samplerSel.value, scheduler: schedSel.value,
+        });
+        if (!data.success) throw new Error(data.error || "Render failed");
+        await this.loadLocal(true);
+        this.setStatus("Preview saved next to the model");
+        this.renderDetail();
+      } catch (error) {
+        status.textContent = String(error?.message || error);
+        genBtn.disabled = false;
+      }
+    }, "ng-primary");
+    body.append(genBtn, status);
+    if (!(this.localItems.checkpoints || []).length) {
+      this.ensureAllLocal().then(() => { if (this.view === "local") this.renderDetail(); }).catch(() => {});
+    }
+    return block;
+  }
+
   renderLocalDetail(item, kind = this.kind) {
     const wrap = el("div", "ng-detail-scroll");
     const media = el("div", "ng-detail-media");
@@ -1930,80 +2127,118 @@ class GalleryApp {
       facts.appendChild(el("span", "ng-fact", text));
     }
     wrap.appendChild(facts);
-    // Actions directly under the photo: open / delete / move.
+    // Civitai match box: identity status + hash match with save.
+    wrap.appendChild(this.renderMatchBox(item, kind));
+    // Actions directly under the photo.
     const links = el("div", "ng-download-box");
     if (item.model_id) links.append(button("Open on Civitai", () => window.open(civitaiModelUrl(item.model_id), "_blank", "noopener"), "ng-button"));
-    // Delete local model + rescan (fork parity)
-    links.append(button("Delete local file", async () => {
-      if (!window.confirm(`Delete ${item.name}? This removes the model file and its sidecars from disk.`)) return;
-      try {
-        await postJson("/illustrious/gallery/local/delete", { kind, name: item.name });
-        this.selected.local = null;
-        await this.loadLocal(true);
-        this.setStatus("Deleted local model");
-      } catch (error) { this.setStatus(String(error?.message || error), true); }
-    }, "ng-danger"));
-    // Move local model to another folder (fork parity). Inline picker (no
-    // window.prompt — not supported in ComfyUI Desktop/Electron).
-    const moveBtn = button("Move to folder…", () => { movePanel.hidden = !movePanel.hidden; if (!movePanel.hidden) refreshMoveTree(); }, "ng-button");
-    links.appendChild(moveBtn);
-    const movePanel = el("div", "ng-move-panel");
-    movePanel.hidden = true;
-    const moveTree = el("div", "ng-dl-folder-tree ng-move-tree");
-    const moveSub = el("input", "ng-input ng-mini-input");
-    moveSub.type = "text";
-    moveSub.placeholder = "destination folder (relative), blank = root";
-    moveSub.value = String(item.folder || "").replace(/\\/g, "/");
-    const moveRoot = el("input", "ng-input ng-mini-input");
-    moveRoot.type = "text";
-    moveRoot.placeholder = "destination root (absolute, optional)";
-    const moveStatus = el("div", "ng-note");
-    const moveTarget = el("div", "ng-note ng-dl-target");
-    const refreshMoveTree = () => { this.renderMoveFolderTree(moveTree, kind, item, moveSub, moveTarget); };
-    const updateTarget = () => { moveTarget.textContent = `→ ${(moveRoot.value.trim() || "model root")}${moveSub.value.trim() ? "/" + moveSub.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") : ""}`; };
-    moveSub.addEventListener("input", () => { updateTarget(); refreshMoveTree(); });
-    moveRoot.addEventListener("input", updateTarget);
-    const moveGo = button("Move", async () => {
-      let destFolder = moveSub.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-      let destRoot = moveRoot.value.trim();
-      moveStatus.textContent = "Moving…";
-      try {
-        const data = await postJson("/illustrious/gallery/local/move", { kind, name: item.name, dest_folder: destFolder, ...(destRoot ? { dest_root: destRoot, target_root: destRoot } : {}) });
-        this.selected.local = null;
-        await this.loadLocal(true);
-        this.setStatus(`Moved to ${data.dest_dir || data.dest_folder || "folder"}`);
-      } catch (error) { moveStatus.textContent = String(error?.message || error); this.setStatus(String(error?.message || error), true); }
-    }, "ng-primary ng-btn-slim");
-    const moveCancel = button("Cancel", () => { movePanel.hidden = true; moveStatus.textContent = ""; }, "ng-mini ng-btn-slim");
-    const moveActions = el("div", "ng-download-actions");
-    moveActions.append(moveGo, moveCancel);
-    movePanel.append(el("hr", "ng-divider"), el("label", "ng-field-label", "Move to folder"), moveTree, moveSub, moveRoot, moveTarget, moveActions, moveStatus);
-    updateTarget();
-    wrap.appendChild(movePanel);
-    wrap.appendChild(links);
     if (kind === "loras") {
       const inStack = this.stackForNode().some((entry) => String(entry.name).toLowerCase() === String(item.name).toLowerCase());
-      const box = el("div", "ng-download-box");
-      box.append(button(inStack ? "Remove from stack" : "Add to stack", () => {
+      links.append(button(inStack ? "Remove from stack" : "Add to stack", () => {
         if (inStack) window.__illGalleryAPI?.removeStackItem?.(this.stackNode(), item.name);
         else this.addLocalToStack(item);
         this.renderDetail();
       }, inStack ? "ng-button" : "ng-primary"));
-      wrap.appendChild(box);
     }
+    const moveToggle = button("Move / Rename", () => { moveSection.hidden = !moveSection.hidden; }, "ng-button");
+    links.appendChild(moveToggle);
+    wrap.appendChild(links);
     // Trigger words edit section above the mini stack.
     const triggerWords = Array.isArray(item.trained_words) && item.trained_words.length ? item.trained_words : (item.activation_text ? [item.activation_text] : []);
     wrap.appendChild(this.renderTriggerEditor(item, kind, triggerWords));
-    // Mini LoRA stack directly under the photo actions.
+    // Mini stacks directly under the photo actions.
     wrap.appendChild(this.renderStackPanel());
     wrap.appendChild(this.renderMiniPromptStack());
-    // Reference details below the interactive sections (match ids + tags +
-    // description only — file facts already shown up top, no duplicates).
-    const match = el("div", `ng-match ${item.model_id || item.version_id ? "is-matched" : "is-unmatched"}`,
-      item.model_id || item.version_id
-        ? `Civitai match: ${[item.model_id && `model ${item.model_id}`, item.version_id && `version ${item.version_id}`].filter(Boolean).join(" · ")}`
-        : "No Civitai match");
-    wrap.appendChild(match);
+    // Generate preview (fork parity).
+    if (kind === "loras" || kind === "checkpoints") wrap.appendChild(this.renderPreviewSection(item, kind));
+    // File section: File / Relative Path / Absolute Path.
+    {
+      const files = el("div", "ng-trigger-block");
+      files.appendChild(el("h3", "", "File"));
+      const rows = [["File", fileLabel(item.name)], ["Relative Path", item.name], ["Absolute Path", item.abs_path || ""]];
+      for (const [label, value] of rows) {
+        if (!value) continue;
+        const row = el("div", "ng-file-row");
+        row.append(el("span", "ng-file-label", label), el("span", "ng-file-value", String(value)));
+        row.title = String(value);
+        files.appendChild(row);
+      }
+      wrap.appendChild(files);
+    }
+    // Delete local file section (also removes companion metadata).
+    {
+      const del = el("div", "ng-trigger-block");
+      del.appendChild(el("h3", "", "Delete local file"));
+      del.appendChild(el("p", "ng-note", "Also removes companion metadata and previews."));
+      del.appendChild(button("Delete", async () => {
+        if (!window.confirm(`Delete ${item.name}? This removes the model file and its sidecars from disk.`)) return;
+        try {
+          await postJson("/illustrious/gallery/local/delete", { kind, name: item.name });
+          this.selected.local = null;
+          await this.loadLocal(true);
+          this.setStatus("Deleted local model");
+        } catch (error) { this.setStatus(String(error?.message || error), true); }
+      }, "ng-danger"));
+      wrap.appendChild(del);
+    }
+    // Move / Rename section (fork parity): Type / Base Model / Category /
+    // Filename form + Move Asset. Toggled from the actions row above.
+    const moveSection = el("div", "ng-trigger-block");
+    moveSection.hidden = true;
+    {
+      const head = el("div", "ng-trigger-head-static");
+      head.appendChild(el("h3", "", "Move / Rename"));
+      moveSection.appendChild(head);
+      const typeRow = el("label", "ng-field-label", "Type");
+      const typeSelect = el("select", "ng-select ng-mini-select");
+      for (const [value, label] of [["loras", "LoRA"], ["checkpoints", "Checkpoint"], ["unet", "UNet"]]) typeSelect.appendChild(new Option(label, value));
+      typeSelect.value = kind;
+      typeRow.appendChild(typeSelect);
+      const baseInput = el("input", "ng-input ng-mini-input");
+      baseInput.type = "text"; baseInput.placeholder = "Base Model";
+      const folderParts = String(item.folder || "").split("/").filter(Boolean);
+      baseInput.value = item.base_model || folderParts[0] || "";
+      const catInput = el("input", "ng-input ng-mini-input");
+      catInput.type = "text"; catInput.placeholder = "Category";
+      catInput.value = item.base_model ? (item.folder || "") : folderParts.slice(1).join("/");
+      const nameInput = el("input", "ng-input ng-mini-input");
+      nameInput.type = "text"; nameInput.placeholder = "Filename";
+      nameInput.value = fileLabel(item.name);
+      const baseLabel = el("label", "ng-field-label", "Base Model"); baseLabel.appendChild(baseInput);
+      const catLabel = el("label", "ng-field-label", "Category"); catLabel.appendChild(catInput);
+      const nameLabel = el("label", "ng-field-label", "Filename"); nameLabel.appendChild(nameInput);
+      const moveStatus = el("div", "ng-note");
+      const moveTarget = el("div", "ng-note ng-dl-target");
+      const updateMoveTarget = () => {
+        const parts = [baseInput.value.trim(), catInput.value.trim()].map((p) => String(p || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
+        const sub = parts.join("/");
+        moveTarget.textContent = `→ ${(this.settings?.roots?.[typeSelect.value] || typeSelect.value) + (sub ? `/${sub}` : "")}/${nameInput.value.trim() || fileLabel(item.name)}`;
+      };
+      for (const input of [baseInput, catInput, nameInput]) input.addEventListener("input", updateMoveTarget);
+      typeSelect.addEventListener("change", updateMoveTarget);
+      updateMoveTarget();
+      const moveGo = button("Move Asset", async () => {
+        const parts = [baseInput.value.trim(), catInput.value.trim()].map((p) => String(p || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
+        moveStatus.textContent = "Moving…";
+        try {
+          const data = await postJson("/illustrious/gallery/local/move", {
+            kind, name: item.name,
+            dest_kind: typeSelect.value,
+            dest_folder: parts.join("/"),
+            ...((nameInput.value.trim() && nameInput.value.trim() !== fileLabel(item.name)) ? { new_name: nameInput.value.trim() } : {}),
+          });
+          this.selected.local = null;
+          await this.loadLocal(true);
+          this.setStatus(`Moved to ${data.dest_dir || data.dest_folder || "folder"}`);
+        } catch (error) { moveStatus.textContent = String(error?.message || error); this.setStatus(String(error?.message || error), true); }
+      }, "ng-primary ng-btn-slim");
+      const moveCancel = button("Cancel", () => { moveSection.hidden = true; moveStatus.textContent = ""; }, "ng-mini ng-btn-slim");
+      const moveActions = el("div", "ng-download-actions");
+      moveActions.append(moveGo, moveCancel);
+      moveSection.append(typeRow, baseLabel, catLabel, nameLabel, moveActions, moveTarget, moveStatus);
+      moveSection.hidden = true;
+    }
+    wrap.appendChild(moveSection);
     if (Array.isArray(item.tags) && item.tags.length) {
       const tags = el("div", "ng-tags");
       for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
@@ -2044,6 +2279,47 @@ class GalleryApp {
   }
 
   renderAssetGrid() {
+    if (this.assetSelectMode === undefined) { this.assetSelectMode = false; this.assetSelected = new Set(); }
+    if (!this.assetLoading || this.assets.length) {
+      const bar = el("div", "ng-bulk-bar");
+      bar.appendChild(button(this.assetSelectMode ? "Cancel select" : "Select", () => {
+        this.assetSelectMode = !this.assetSelectMode;
+        this.assetSelected = new Set();
+        this.renderResults();
+      }, "ng-mini"));
+      if (this.assetSelectMode) {
+        const names = [...this.assetSelected];
+        bar.appendChild(el("span", "ng-note", `${names.length} selected`));
+        bar.appendChild(button("Clear", () => { this.assetSelected = new Set(); this.renderResults(); }, "ng-mini"));
+        const dest = el("input", "ng-input ng-mini-input");
+        dest.type = "text"; dest.placeholder = "destination folder";
+        dest.value = this._assetBulkDest || "";
+        dest.addEventListener("input", () => { this._assetBulkDest = dest.value; });
+        bar.appendChild(dest);
+        bar.appendChild(button("Move selected", async () => {
+          if (!names.length) { this.setStatus("Select assets first", true); return; }
+          try {
+            const data = await postJson("/illustrious/gallery/assets/bulk-move", { names, dest_folder: this._assetBulkDest || "" });
+            this.assetSelected = new Set();
+            await this.loadAssets(true);
+            const failed = (data.failed || []).length;
+            this.setStatus(`Moved ${(data.moved || []).length}${failed ? `, ${failed} failed` : ""}`, failed > 0);
+          } catch (error) { this.setStatus(String(error?.message || error), true); }
+        }, "ng-mini"));
+        bar.appendChild(button("Delete selected", async () => {
+          if (!names.length) { this.setStatus("Select assets first", true); return; }
+          if (!window.confirm(`Delete ${names.length} asset(s) from your output folder?`)) return;
+          try {
+            const data = await postJson("/illustrious/gallery/assets/bulk-delete", { names });
+            this.assetSelected = new Set();
+            await this.loadAssets(true);
+            const failed = (data.failed || []).length;
+            this.setStatus(`Deleted ${(data.removed || []).length} asset(s)${failed ? `, ${failed} failed` : ""}`, failed > 0);
+          } catch (error) { this.setStatus(String(error?.message || error), true); }
+        }, "ng-mini ng-danger-text"));
+      }
+      this.results.appendChild(bar);
+    }
     if (this.assetLoading && !this.assets.length) { this.results.appendChild(this.skeletonGrid()); return; }
     if (!this.assets.length) { this.results.appendChild(this.emptyState("No output assets yet. Generate something, or check the output folder.")); return; }
     const grid = el("div", "ng-asset-grid");
@@ -2059,6 +2335,21 @@ class GalleryApp {
     art.appendChild(this.assetMedia(asset, false));
     art.appendChild(el("span", `ng-badge ng-asset-kind is-${asset.kind}`, asset.kind === "3d" ? "3D" : asset.kind));
     if (this.favoriteForAsset(asset)) art.appendChild(el("span", "ng-star on", "★"));
+    if (this.assetSelectMode) {
+      const check = el("input", "ng-select-box");
+      check.type = "checkbox";
+      check.checked = this.assetSelected?.has(asset.relative_path);
+      check.title = "Select for bulk move / delete";
+      check.addEventListener("click", (event) => event.stopPropagation());
+      check.addEventListener("change", () => {
+        if (!this.assetSelected) this.assetSelected = new Set();
+        if (check.checked) this.assetSelected.add(asset.relative_path);
+        else this.assetSelected.delete(asset.relative_path);
+        this.renderResults();
+      });
+      art.appendChild(check);
+      if (this.assetSelected?.has(asset.relative_path)) card.classList.add("selected");
+    }
     card.appendChild(art);
     const body = el("div", "ng-card-body");
     body.appendChild(el("div", "ng-card-title", asset.name));
@@ -3997,6 +4288,11 @@ function ensureStyle() {
     .ng-btn-slim { padding:5px 12px !important; font-size:11px !important; font-weight:600 !important; line-height:1.2 !important; }
     hr.ng-divider { border:0; border-top:1px solid #29313b; margin:10px 15px 0; }
     .ng-move-panel.ng-section { padding-bottom:12px; }
+    .ng-bulk-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 14px 0; }
+    .ng-bulk-bar .ng-mini-input { max-width:220px; }
+    .ng-select-box { position:absolute; top:7px; left:7px; z-index:4; width:18px; height:18px; accent-color:#2f75d6; cursor:pointer; }
+    .ng-mini.ng-danger-text { color:#ff9c9c; }
+    .ng-mini.ng-danger-text:hover { border-color:#c43a3a; color:#ffb3b3; }
     .ng-move-panel[hidden] { display:none; }
     .ng-more { display:block; margin:14px auto 0; padding:9px 16px; font-size:11px; }
     .ng-detail { min-width:0; min-height:0; overflow:hidden; border-left:1px solid #303844; background:#171b22; }
@@ -4028,9 +4324,15 @@ function ensureStyle() {
     .ng-download-box { display:flex; gap:8px; padding:0 15px 14px; }
     .ng-download-box > * { flex:1; }
     .ng-trigger-block, .ng-prompt-block { padding:0 15px 12px; }
+    .ng-file-row { display:flex; gap:8px; padding:4px 0; font-size:10px; min-width:0; }
+    .ng-file-label { flex:0 0 92px; color:#8aa0b8; }
+    .ng-file-value { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#d5deeb; }
+    .ng-hint { color:#8a94a3; font-size:10px; line-height:1.45; margin:0; }
     button.ng-trigger-head { display:flex; align-items:center; justify-content:space-between; width:100%; padding:0; border:0; background:none; cursor:pointer; }
     button.ng-trigger-head:hover h3 { color:#fff; }
     .ng-trigger-head h3 { margin:0; }
+    .ng-trigger-head-static { display:flex; align-items:center; }
+    .ng-trigger-head-static h3 { margin:0; }
     .ng-trigger-caret { color:#8aa0b8; font-size:10px; }
     .ng-trigger-body[hidden] { display:none; }
     .ng-trigger-body { display:flex; flex-direction:column; gap:6px; margin-top:7px; }

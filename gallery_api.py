@@ -688,6 +688,7 @@ async def local_api(request: web.Request) -> web.Response:
                 "label": os.path.splitext(os.path.basename(norm))[0],
                 "folder": os.path.dirname(norm),
                 "kind": kind,
+                "abs_path": os.path.abspath(path) if path else "",
                 "size": os.path.getsize(path) if path and os.path.isfile(path) else 0,
                 "base_model": info.get("base_model") or "",
                 "tags": info.get("tags") or [],
