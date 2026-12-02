@@ -62,7 +62,7 @@ function ensureStyle() {
     .ill-launcher-strength { display:grid; grid-template-columns:auto minmax(30px,1fr) 42px; align-items:center; gap:3px; color:#9aa2ad; font-size:9px; }
     .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
     .ill-launcher-strength input[type="number"] { width:42px; min-width:0; padding:1px 2px; font-size:9px; }
-    .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; }
+    .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; justify-self:end; white-space:nowrap; }
 .ill-launcher-order { display:flex; flex-direction:column; gap:2px; align-items:center; justify-content:center; }
 .ill-launcher-move { padding:0 5px !important; font-size:9px !important; line-height:1.4 !important; min-width:20px; }
 .ill-launcher-move:disabled { opacity:.3; cursor:default; }
@@ -76,7 +76,7 @@ function ensureStyle() {
     .ill-launcher-prompt-stack { display:flex; flex-direction:column; gap:4px; max-height:145px; overflow:auto; }
     .ill-launcher-prompt-stack-head { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 7px; border-bottom:1px solid #303a47; color:#d5deeb; font-size:10px; }
     .ill-launcher-separator { width:auto !important; max-width:100px; padding:2px 4px !important; font-size:10px !important; }
-    .ill-launcher-prompt-row { display:grid; grid-template-columns:16px minmax(0,1fr) auto 24px; align-items:start; gap:5px; padding:5px; border:1px solid #303640; border-radius:5px; background:#1b2028; }
+    .ill-launcher-prompt-row { display:grid; grid-template-columns:16px minmax(0,1fr) auto auto 28px; align-items:start; gap:5px; padding:5px; border:1px solid #303640; border-radius:5px; background:#1b2028; }
     .ill-launcher-prompt-row.off { opacity:.5; }
     .ill-launcher-prompt-body { display:flex; flex-direction:column; gap:3px; min-width:0; }
     .ill-launcher-prompt-body strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
@@ -130,6 +130,11 @@ function ensureStyle() {
     .ill-row select { width:100%; margin-top:4px; padding:2px; }
     .ill-row-save { display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-top:4px; }
     .ill-row-save input[type="text"] { flex:1; min-width:70px; padding:2px 4px; }
+    .ill-prompt-form-host { padding:6px; border-bottom:1px solid #303a47; }
+    .ill-prompt-form-host:empty { display:none; }
+    .ill-prompt-edit-form { display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .ill-prompt-edit-form input[type="text"], .ill-prompt-edit-form textarea { width:100%; min-width:0; box-sizing:border-box; padding:4px 6px; font-size:10px; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; }
+    .ill-prompt-edit-form textarea { min-height:44px; resize:vertical; }
     .ill-save-status { font-size:10px; color:#9c9; flex-basis:100%; word-break:break-word; }
     .ill-row-actions { display:flex; flex-direction:column; gap:3px; }
     .ill-grid { grid-area:browser; min-width:0; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:10px; padding:12px; align-content:start; }
@@ -1743,6 +1748,7 @@ function ensurePromptFormHost(node) {
   if (!ui?.promptPanel) return null;
   if (!ui.promptFormHost) {
     ui.promptFormHost = document.createElement("div");
+    ui.promptFormHost.className = "ill-prompt-form-host";
     ui.promptPanel.prepend(ui.promptFormHost);
   }
   return ui.promptFormHost;
