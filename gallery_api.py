@@ -480,6 +480,29 @@ async def settings_api(request: web.Request) -> web.Response:
         return web.json_response({"success": False, "error": str(exc)}, status=400)
 
 
+async def model_version_api(request: web.Request) -> web.Response:
+    """Civitai model-version detail (feed resource links into Discover)."""
+    version_id = str(request.query.get("id") or request.query.get("modelVersionId") or "").strip()
+    if not version_id or not version_id.isdigit():
+        return web.json_response({"success": False, "error": "Missing numeric model version id"}, status=400)
+    try:
+        config = _load_config()
+        data = await asyncio.to_thread(_fetch_json, f"{API_ROOT}/model-versions/{urllib.parse.quote(version_id)}", config)
+        model_id = str(data.get("modelId") or "")
+        model = None
+        if model_id.isdigit():
+            try:
+                model = await asyncio.to_thread(_fetch_json, f"{API_ROOT}/models/{urllib.parse.quote(model_id)}", config)
+            except Exception:
+                model = None
+        return web.json_response({"success": True, "version": data, "modelId": model_id, "model": model})
+    except urllib.error.HTTPError as exc:
+        message = exc.read().decode("utf-8", "replace")[:600]
+        return web.json_response({"success": False, "error": message or str(exc)}, status=exc.code)
+    except Exception as exc:
+        return web.json_response({"success": False, "error": str(exc)}, status=502)
+
+
 async def search_api(request: web.Request) -> web.Response:
     try:
         config = _load_config()
@@ -1547,6 +1570,7 @@ def register_gallery_routes() -> None:
     routes.get("/illustrious/gallery/settings")(settings_api)
     routes.post("/illustrious/gallery/settings")(settings_api)
     routes.get("/illustrious/gallery/search")(search_api)
+    routes.get("/illustrious/gallery/model-version")(model_version_api)
     routes.get("/illustrious/gallery/images")(images_api)
     routes.get("/illustrious/gallery/local")(local_api)
     routes.post("/illustrious/gallery/local/delete")(local_delete_api)

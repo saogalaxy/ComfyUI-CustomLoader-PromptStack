@@ -2864,17 +2864,41 @@ class GalleryApp {
   }
 
   // Fork parity: open a photo's generation resource in Discover.
-  openPhotoResourceInDiscover(resource) {
+  async openPhotoResourceInDiscover(resource) {
     const name = resource.name || "";
     // match a local/queued entry by version id first
     const versionId = String(resource.modelVersionId || "");
     const local = this.findLocalResource(resource);
     if (name) { this.query = name; }
     else if (local?.name) { this.query = local.name; }
-    else if (versionId) { this.query = versionId; }
     this.setView("discover");
-    if (this.view === "discover") this.loadDiscover(true);
-    this.setStatus(`Searching Discover for ${this.query || versionId || "resource"}`);
+    if (name || local?.name) {
+      // search Civitai by name (not just a raw number)
+      if (this.view === "discover") this.loadDiscover(true);
+      this.setStatus(`Searching Discover for ${this.query}`);
+      return;
+    }
+    // No name: resolve Civitai model version -> model id -> search Discover.
+    if (versionId && versionId !== "0") {
+      this.setStatus(`Resolving Civitai version ${versionId}…`);
+      try {
+        const data = await getJson(`/illustrious/gallery/model-version?id=${encodeURIComponent(versionId)}`);
+        const modelName = data.model?.name || data.version?.name || "";
+        const modelId = String(data.modelId || data.version?.modelId || "");
+        // prefer exact model by name; fall back to version name; Civitai isn't queried by version number
+        this.query = modelName || data.version?.name || versionId;
+        if (modelId && this.view === "discover") { /* Discover searches Civitai; query by name */ }
+        if (this.view === "discover") this.loadDiscover(true);
+        this.setStatus(`Searching Discover for ${this.query}`);
+      } catch (error) {
+        this.query = versionId;
+        if (this.view === "discover") this.loadDiscover(true);
+        this.setStatus(`Could not resolve version ${versionId}; searching by id`, true);
+      }
+      return;
+    }
+    // last resort: model id number
+    if (resource.modelId) { this.query = String(resource.modelId); if (this.view === "discover") this.loadDiscover(true); }
   }
 
   addPhotoResources(photo) {
