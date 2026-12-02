@@ -45,7 +45,7 @@ function ensureStyle() {
     .ill-gal-launcher.ill-narrow .ill-launcher-row { grid-template-columns:16px 28px minmax(0,1fr) auto 24px; gap:4px; padding:4px; }
     .ill-gal-launcher.ill-narrow .ill-launcher-thumb, .ill-gal-launcher.ill-narrow .ill-launcher-thumb-fallback { width:28px !important; height:34px !important; }
     .ill-gal-launcher.ill-narrow .ill-launcher-strengths { grid-template-columns:minmax(0,1fr); gap:3px; }
-    .ill-gal-launcher.ill-narrow .ill-launcher-strength input[type="number"] { width:36px; }
+    .ill-gal-launcher.ill-narrow .ill-launcher-strength input[type="number"] { width:44px; font-size:10px; }
     .ill-gal-launcher.ill-narrow .ill-launcher-move { min-width:16px; padding:0 3px !important; }
     .ill-gal-launcher.ill-narrow .ill-launcher-prompt-row { gap:3px; padding:4px; }
     .ill-gal-launcher-button { min-height:34px; font-weight:700; background:#2f6fdd !important; border-color:#2f6fdd !important; }
@@ -67,9 +67,9 @@ function ensureStyle() {
 .ill-launcher-trig-save { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
 .ill-launcher-trig-save button { padding:1px 6px; font-size:10px; border:1px solid #3a4452; border-radius:4px; background:#1d222a; color:#cfe0ff; cursor:pointer; }
 .ill-launcher-trig-tags { font-size:10px; }
-    .ill-launcher-strength { display:grid; grid-template-columns:auto minmax(30px,1fr) 42px; align-items:center; gap:3px; color:#9aa2ad; font-size:9px; }
+    .ill-launcher-strength { display:grid; grid-template-columns:auto minmax(30px,1fr) 56px; align-items:center; gap:3px; color:#9aa2ad; font-size:9px; }
     .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
-    .ill-launcher-strength input[type="number"] { width:42px; min-width:0; padding:1px 2px; font-size:9px; }
+    .ill-launcher-strength input[type="number"] { width:54px; min-width:0; padding:1px 2px; font-size:10px; }
     .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; justify-self:end; white-space:nowrap; }
 .ill-launcher-order { display:flex; flex-direction:column; gap:2px; align-items:center; justify-content:center; }
 .ill-launcher-move { padding:0 5px !important; font-size:9px !important; line-height:1.4 !important; min-width:20px; }

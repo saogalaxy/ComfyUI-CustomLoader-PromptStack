@@ -41,6 +41,7 @@ The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecar
 | `05_combined_stacker_basic.json` | Checkpoint + Combined Stacker (LoRA + prompt stacks, merge off, concat kept). |
 | `06_full_stacker_basic.json` | The Full Stacker alone: merge ON (no concat), `prompt` → positive, `neg_prompt` (neg-ticked entry) → negative. |
 | `07_model_info_basic.json` | Model Info reads preview without loading weights. |
+| `08_full_stacker_advanced.json` | The full production setup: Full Stacker + FaceDetailer + 4x upscale + advanced save. |
 
 ![Checkpoint loader example](img/example-01-checkpoint-loader.png)
 ![LoRA loader example](img/example-02-lora-loader.png)
