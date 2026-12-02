@@ -1215,23 +1215,58 @@ def _assets_root() -> str:
         return os.path.abspath(os.path.join(folder_paths.models_dir, "..", "output"))
 
 
-def _asset_prompt(path: str) -> str:
-    """Best-effort embedded generation prompt for reuse + display."""
-    # sidecar first
+def _asset_embedded_texts(path: str) -> tuple[str, str]:
+    """Best-effort (positive, negative) prompts from embedded ComfyUI metadata.
+
+    The ComfyUI API-format `prompt` maps node ids to nodes; the sampler's
+    `positive`/`negative` inputs point at the CLIPTextEncode nodes, so resolve
+    those links instead of grabbing the first text field (which is often the
+    negative prompt).
+    """
+    # sidecar first (activation text is always a positive-style prompt)
     try:
         info = read_sidecar_info(path)
         text = str(info.get("activation_text") or "").strip()
         if text:
-            return text
+            return text[:2000], ""
     except Exception:
         pass
-    # embedded ComfyUI PNG prompt -> extract text-prompt fields
+    # embedded ComfyUI PNG prompt -> follow sampler positive/negative links
     try:
         from PIL import Image  # type: ignore
         with Image.open(path) as im:
             raw = str((getattr(im, "info", {}) or {}).get("prompt") or "")
         if raw:
             data = json.loads(raw)
+            nodes = data if isinstance(data, dict) else {}
+
+            def node_text(node_id: Any) -> str:
+                node = nodes.get(str(node_id)) if isinstance(nodes, dict) else None
+                if not isinstance(node, dict):
+                    return ""
+                inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+                for key in ("text", "prompt", "value", "string", "positive"):
+                    value = inputs.get(key)
+                    if isinstance(value, str) and value.strip():
+                        return value.strip()[:2000]
+                return ""
+
+            def link_target(value: Any) -> str:
+                if isinstance(value, (list, tuple)) and value and str(value[0]).strip():
+                    return str(value[0])
+                return str(value or "").strip()
+
+            for node in (nodes.values() if isinstance(nodes, dict) else []):
+                if not isinstance(node, dict):
+                    continue
+                if "ksampler" not in str(node.get("class_type") or "").lower().replace("_", ""):
+                    continue
+                inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+                positive = node_text(link_target(inputs.get("positive")))
+                negative = node_text(link_target(inputs.get("negative")))
+                if positive or negative:
+                    return positive, negative
+            # fallback: first CLIPTextEncode-ish text field (old behavior)
             texts: list[str] = []
             _PROMPT_KEYS = ("text", "prompt", "value", "string", "positive")
             def _walk(o: Any) -> None:
@@ -1250,10 +1285,20 @@ def _asset_prompt(path: str) -> str:
                         _walk(v)
             _walk(data)
             if texts:
-                return texts[0][:2000]
+                return texts[0][:2000], ""
     except Exception:
         pass
-    return ""
+    return "", ""
+
+
+def _asset_prompt(path: str) -> str:
+    """Best-effort embedded generation prompt for reuse + display."""
+    return _asset_embedded_texts(path)[0]
+
+
+def _asset_negative(path: str) -> str:
+    """Best-effort embedded negative prompt for display."""
+    return _asset_embedded_texts(path)[1]
 
 
 def _asset_resources(path: str) -> list[dict[str, Any]]:
@@ -1350,6 +1395,7 @@ def _slim_asset(root: str, path: str) -> dict[str, Any]:
         "url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}",
         "download_url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}&download=1",
         "prompt": _asset_prompt(path) if kind == "image" else "",
+        "negative": _asset_negative(path) if kind == "image" else "",
         "resources": _asset_resources(path) if kind == "image" else [],
     }
 

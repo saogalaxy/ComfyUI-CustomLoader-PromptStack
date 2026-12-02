@@ -2024,6 +2024,14 @@ class GalleryApp {
       this.assetLoading = false;
       this.renderSidebar();
       this.renderResults();
+      // Warm the local model index in the background so installed matches
+      // and preview thumbnails resolve, then repaint once it lands.
+      this.ensureAllLocal().then(() => {
+        if (this.view !== "assets" || !this.root.isConnected) return;
+        this.renderResults();
+        this.renderDetail();
+        this.renderSidebar();
+      }).catch(() => {});
     }
   }
 
@@ -2118,6 +2126,7 @@ class GalleryApp {
     wrap.appendChild(actions);
 
     if (asset.prompt) { const block = el("div", "ng-prompt-block"); block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", asset.prompt)); wrap.appendChild(block); }
+    if (asset.negative) { const block = el("div", "ng-prompt-block"); block.append(el("h3", "", "Negative prompt"), el("pre", "ng-prompt", asset.negative)); wrap.appendChild(block); }
 
     // Resources used for this generation (like the Discover tab)
     if (Array.isArray(asset.resources) && asset.resources.length) {
@@ -3529,15 +3538,21 @@ class GalleryApp {
   findLocalResource(resource) {
     const name = normalizeName(resource.name || "");
     const versionId = String(resource.modelVersionId || "");
-    return (this.localItems.loras || []).find((item) => {
-      if (versionId && String(item.version_id || "") === versionId) return true;
-      if (!name) return false;
-      return normalizeName(item.label) === name
-        || normalizeName(item.model_name) === name
-        || normalizeName(item.name) === name
-        || normalizeName(item.name).includes(name)
-        || name.includes(normalizeName(item.label));
-    }) || null;
+    const pools = [this.localItems.loras, this.localItems.checkpoints, this.localItems.unet];
+    if (pools.some((pool) => !pool)) this.ensureAllLocal().catch(() => {});
+    for (const pool of pools) {
+      const hit = (pool || []).find((item) => {
+        if (versionId && String(item.version_id || "") === versionId) return true;
+        if (!name) return false;
+        return normalizeName(item.label) === name
+          || normalizeName(item.model_name) === name
+          || normalizeName(item.name) === name
+          || normalizeName(item.name).includes(name)
+          || name.includes(normalizeName(item.label));
+      });
+      if (hit) return hit;
+    }
+    return null;
   }
 
   // Fork parity: resolve + cache photo resource names, then open the exact model.
