@@ -27,7 +27,8 @@
           "link": null,
           "widget": {
             "name": "ckpt_name"
-          }
+          },
+          "label": "Checkpoint"
         }
       ],
       "outputs": [
@@ -205,7 +206,8 @@
           "link": 8,
           "widget": {
             "name": "string_b"
-          }
+          },
+          "label": "Prompt"
         }
       ],
       "outputs": [
@@ -260,7 +262,8 @@
           "link": 9,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Positive"
         }
       ],
       "outputs": [
@@ -312,7 +315,8 @@
           "link": null,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Negative"
         }
       ],
       "outputs": [
@@ -539,7 +543,8 @@
           "link": null,
           "widget": {
             "name": "filename_prefix"
-          }
+          },
+          "label": "Save location"
         }
       ],
       "outputs": [],
@@ -684,19 +689,15 @@
       "inputs": [
         [
           "1e616565-8bdf-4b14-8e57-264601cf97fa:1:ckpt_name",
-          "ckpt_name"
+          "Checkpoint"
         ],
         [
           "1e616565-8bdf-4b14-8e57-264601cf97fa:1:ill_preview_panel",
-          "ill_preview_panel"
-        ],
-        [
-          "1e616565-8bdf-4b14-8e57-264601cf97fa:2:merge_activation",
-          "merge_activation"
+          "Checkpoint Preview"
         ],
         [
           "1e616565-8bdf-4b14-8e57-264601cf97fa:2:ill_lora_gallery",
-          "ill_lora_gallery"
+          "Lora + Prompt stack"
         ],
         [
           "1e616565-8bdf-4b14-8e57-264601cf97fa:5:text",

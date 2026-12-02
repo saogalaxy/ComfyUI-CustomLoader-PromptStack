@@ -27,7 +27,8 @@
           "link": null,
           "widget": {
             "name": "ckpt_name"
-          }
+          },
+          "label": "Checkpoint"
         }
       ],
       "outputs": [
@@ -110,7 +111,8 @@
           "link": null,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Positive"
         }
       ],
       "outputs": [
@@ -162,7 +164,8 @@
           "link": null,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Negative"
         }
       ],
       "outputs": [
@@ -389,7 +392,8 @@
           "link": null,
           "widget": {
             "name": "filename_prefix"
-          }
+          },
+          "label": "Save location"
         }
       ],
       "outputs": [],
@@ -494,11 +498,11 @@
       "inputs": [
         [
           "024f7b6c-f38e-4385-951a-efc88a8ac80c:1:ckpt_name",
-          "ckpt_name"
+          "Checkpoint"
         ],
         [
           "024f7b6c-f38e-4385-951a-efc88a8ac80c:1:ill_preview_panel",
-          "ill_preview_panel"
+          "Checkpoint Preview"
         ],
         [
           "024f7b6c-f38e-4385-951a-efc88a8ac80c:2:text",

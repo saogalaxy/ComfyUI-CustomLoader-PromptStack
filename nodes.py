@@ -228,7 +228,7 @@ class IllustriousCombinedStacker:
                 "merge_activation": (
                     "BOOLEAN",
                     {
-                        "default": False,
+                        "default": True,
                         "tooltip": "Prepend LoRA trigger words into the prompt output so no Concat node is needed.",
                     },
                 ),
@@ -287,7 +287,7 @@ class IllustriousFullStacker:
                 "merge_activation": (
                     "BOOLEAN",
                     {
-                        "default": False,
+                        "default": True,
                         "tooltip": "Prepend LoRA trigger words into the prompt output so no Concat node is needed.",
                     },
                 ),

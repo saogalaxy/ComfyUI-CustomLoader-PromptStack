@@ -27,7 +27,8 @@
           "link": null,
           "widget": {
             "name": "ckpt_name"
-          }
+          },
+          "label": "Checkpoint"
         }
       ],
       "outputs": [
@@ -197,7 +198,8 @@
           "link": null,
           "widget": {
             "name": "string_b"
-          }
+          },
+          "label": "Prompt"
         }
       ],
       "outputs": [
@@ -252,7 +254,8 @@
           "link": 7,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Positive"
         }
       ],
       "outputs": [
@@ -304,7 +307,8 @@
           "link": null,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Negative"
         }
       ],
       "outputs": [
@@ -531,7 +535,8 @@
           "link": null,
           "widget": {
             "name": "filename_prefix"
-          }
+          },
+          "label": "Save location"
         }
       ],
       "outputs": [],
@@ -668,19 +673,19 @@
       "inputs": [
         [
           "a1c30b25-6c92-495f-b7b8-6780cc825428:1:ckpt_name",
-          "ckpt_name"
+          "Checkpoint"
         ],
         [
           "a1c30b25-6c92-495f-b7b8-6780cc825428:1:ill_preview_panel",
-          "ill_preview_panel"
+          "Checkpoint Preview"
         ],
         [
           "a1c30b25-6c92-495f-b7b8-6780cc825428:2:ill_preview_panel",
-          "ill_preview_panel"
+          "Checkpoint Preview"
         ],
         [
           "a1c30b25-6c92-495f-b7b8-6780cc825428:3:string_b",
-          "string_b"
+          "Prompt"
         ],
         [
           "a1c30b25-6c92-495f-b7b8-6780cc825428:4:text",

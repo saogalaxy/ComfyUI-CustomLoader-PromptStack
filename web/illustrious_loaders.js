@@ -219,11 +219,13 @@ function ensurePanel(node) {
   // Prefer DOM widget so it lives inside the node body.
   // Full stacker: dock the checkpoint card near the top (under ckpt combo).
   if (typeof node.addDOMWidget === "function") {
-    node.addDOMWidget("ill_preview_panel", "ILL Preview", root, {
+    const previewDOMWidget = node.addDOMWidget("ill_preview_panel", "ILL Preview", root, {
       serialize: false,
       hideOnZoom: false,
       getMinHeight: () => (isFull ? 110 : 320),
     });
+    // Friendly App Mode header that sticks (widget labels survive save/load).
+    if (previewDOMWidget) previewDOMWidget.label = isLora ? "LoRA Preview" : "Checkpoint Preview";
     if (isFull) dockPreviewTop(node);
   } else {
     // Fallback: attach under the node element if present

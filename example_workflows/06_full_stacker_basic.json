@@ -126,7 +126,8 @@
           "link": 5,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Positive"
         }
       ],
       "outputs": [
@@ -178,7 +179,8 @@
           "link": 6,
           "widget": {
             "name": "text"
-          }
+          },
+          "label": "Negative"
         }
       ],
       "outputs": [
@@ -405,7 +407,8 @@
           "link": null,
           "widget": {
             "name": "filename_prefix"
-          }
+          },
+          "label": "Save location"
         }
       ],
       "outputs": [],
@@ -526,19 +529,15 @@
       "inputs": [
         [
           "9eb8d220-ec11-4cba-9716-eb476e820037:1:ckpt_name",
-          "ckpt_name"
+          "Checkpoint"
         ],
         [
           "9eb8d220-ec11-4cba-9716-eb476e820037:1:ill_preview_panel",
-          "ill_preview_panel"
-        ],
-        [
-          "9eb8d220-ec11-4cba-9716-eb476e820037:1:merge_activation",
-          "merge_activation"
+          "Checkpoint Preview"
         ],
         [
           "9eb8d220-ec11-4cba-9716-eb476e820037:1:ill_lora_gallery",
-          "ill_lora_gallery"
+          "Lora + Prompt stack"
         ],
         [
           "9eb8d220-ec11-4cba-9716-eb476e820037:7:filename_prefix",

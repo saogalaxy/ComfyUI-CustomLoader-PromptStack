@@ -27,7 +27,8 @@
           "link": null,
           "widget": {
             "name": "kind"
-          }
+          },
+          "label": "Kind"
         },
         {
           "name": "name",
@@ -35,7 +36,8 @@
           "link": null,
           "widget": {
             "name": "name"
-          }
+          },
+          "label": "Name"
         }
       ],
       "outputs": [
@@ -130,11 +132,11 @@
       "inputs": [
         [
           "051ab7b7-9869-4d25-b1fb-4176f93b3cef:1:kind",
-          "kind"
+          "Kind"
         ],
         [
           "051ab7b7-9869-4d25-b1fb-4176f93b3cef:1:name",
-          "name"
+          "Name"
         ]
       ],
       "outputs": [

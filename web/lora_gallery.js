@@ -2022,11 +2022,15 @@ function attachGallery(node) {
   root.append(bar, sidebar, stackHead, stack, crumbs, grid);
   hiddenHost.appendChild(root);
   nodeRoot.appendChild(hiddenHost);
-  node.addDOMWidget("ill_lora_gallery", "ILLGALLERY", nodeRoot, {
+  const galleryDOMWidget = node.addDOMWidget("ill_lora_gallery", "ILLGALLERY", nodeRoot, {
     serialize: false,
     hideOnZoom: false,
     getMinHeight: () => 305,
   });
+  // Friendly App Mode header that sticks (widget labels survive save/load).
+  if (galleryDOMWidget) {
+    galleryDOMWidget.label = isCombinedLike(node) ? "Lora + Prompt stack" : "LoRA stack";
+  }
 
   const ui = {
     root,

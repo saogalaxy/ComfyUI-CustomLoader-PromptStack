@@ -760,11 +760,13 @@ function attach(node) {
   grid.className = "ill-ps-grid";
   root.append(stackHead, stack, bar, status, crumbs, tags, grid);
 
-  node.addDOMWidget("ill_prompt_stacker", "ILLPROMPTS", root, {
+  const promptDOMWidget = node.addDOMWidget("ill_prompt_stacker", "ILLPROMPTS", root, {
     serialize: false,
     hideOnZoom: false,
     getMinHeight: () => (node.__illPrompts?.open === false ? 250 : 640),
   });
+  // Friendly App Mode header that sticks (widget labels survive save/load).
+  if (promptDOMWidget) promptDOMWidget.label = "Prompt stack";
 
   const ui = {
     root,
