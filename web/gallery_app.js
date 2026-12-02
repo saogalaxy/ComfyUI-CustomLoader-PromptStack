@@ -1790,6 +1790,7 @@ class GalleryApp {
 
     if (modelTypeIsLora(model)) wrap.appendChild(this.renderStackPanel());
     else wrap.appendChild(this.renderStackPanel(true));
+    wrap.appendChild(this.renderMiniPromptStack());
     return wrap;
   }
 
@@ -1983,6 +1984,7 @@ class GalleryApp {
     wrap.appendChild(this.renderTriggerEditor(item, kind, triggerWords));
     // Mini LoRA stack directly under the photo actions.
     wrap.appendChild(this.renderStackPanel());
+    wrap.appendChild(this.renderMiniPromptStack());
     // Reference details below the interactive sections.
     // Civitai match status (fork parity)
     const match = el("div", `ng-match ${item.model_id || item.version_id ? "is-matched" : "is-unmatched"}`,
@@ -2167,8 +2169,9 @@ class GalleryApp {
     reuse.appendChild(button("Reuse for new generation", () => this.reuseAsset(asset), "ng-button"));
     wrap.appendChild(reuse);
 
-    // mini stacker preview (live LoRA stack on this node), like other detail panes
+    // mini stackers (LoRA + prompt): live stacks on the combined node.
     wrap.appendChild(this.renderStackPanel());
+    wrap.appendChild(this.renderMiniPromptStack());
     return wrap;
   }
 
