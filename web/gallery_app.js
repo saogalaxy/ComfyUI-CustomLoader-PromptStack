@@ -1811,6 +1811,24 @@ class GalleryApp {
       headCaret.textContent = body.hidden ? "▸" : "▾";
       head.title = body.hidden ? "Show trigger editor" : "Hide trigger editor";
     });
+    // Mini card of the selected model, in mini stacker row style.
+    const card = el("div", "ng-stack-row ng-trigger-card");
+    if (item.preview_url) {
+      const thumb = el("img", "ng-stack-thumb");
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      thumb.src = item.preview_url;
+      thumb.addEventListener("error", () => thumb.replaceWith(el("div", "ng-card-placeholder ng-stack-thumb", (item.model_name || item.label || "?").slice(0, 1).toUpperCase())));
+      card.appendChild(thumb);
+    } else {
+      card.appendChild(el("div", "ng-card-placeholder ng-stack-thumb", (item.model_name || item.label || "?").slice(0, 1).toUpperCase()));
+    }
+    const cardBody = el("div", "ng-stack-row-body");
+    cardBody.appendChild(el("div", "ng-stack-name", item.model_name || item.label || "Untitled"));
+    const cardMeta = [item.base_model, item.size ? sizeLabel(item.size / 1024) : "", item.folder && item.folder !== "model root" ? item.folder : ""].filter(Boolean).join(" · ");
+    if (cardMeta) cardBody.appendChild(el("div", "ng-stack-sub", cardMeta));
+    card.appendChild(cardBody);
+    body.appendChild(card);
     const ta = el("textarea", "ng-input ng-trigger-text");
     ta.rows = 2;
     ta.value = item.activation_text || (triggerWords || []).join(", ");
@@ -3985,6 +4003,7 @@ function ensureStyle() {
     .ng-stack-row { display:flex; align-items:center; gap:7px; padding:8px 10px; border-bottom:1px solid #2e3540; }
     .ng-stack-row:last-child { border-bottom:0; }
     .ng-stack-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+    .ng-stack-sub { color:#8a94a3; font-size:9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ng-strength { width:52px; padding:3px; border:1px solid #3c4653; border-radius:5px; background:#161b22; color:#e8edf5; font-size:9px; }
     .ng-empty-detail, .ng-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:220px; color:#9aa5b4; font-size:12px; text-align:center; }
     .ng-empty { grid-column:1/-1; padding:40px 12px; }
