@@ -749,7 +749,19 @@ class GalleryApp {
     window.requestAnimationFrame(() => { this.results.scrollTop = savedScroll; });
   }
 
-  renderDetail() {
+  renderDetail(preserveScroll = true) {
+    // Preserve the side panel scroll position across re-renders so making
+    // changes never jumps the panel (it stays exactly where it was).
+    const scroller = this.detail.querySelector(".ng-detail-scroll");
+    const savedTop = preserveScroll && scroller ? scroller.scrollTop : 0;
+    this.renderDetailInner();
+    if (preserveScroll) {
+      const next = this.detail.querySelector(".ng-detail-scroll");
+      if (next) next.scrollTop = savedTop;
+    }
+  }
+
+  renderDetailInner() {
     this.detail.replaceChildren();
     if (this.view === "downloads" || this.view === "settings") {
       this.detail.appendChild(this.emptyDetail("Nothing selected"));
@@ -3830,6 +3842,29 @@ function ensureStyle() {
     .ng-link { border:0; background:none; color:#66a8ff; padding:0; font-size:10px; }
     .ng-primary { padding:11px 12px; border:0; background:#2f75d6; color:#fff; font-size:12px; font-weight:700; }
     .ng-primary:hover { background:#4388e7; }
+    /* Button hover highlights across the overlay. */
+    .ng-button:hover:not(.ng-primary), .ng-mini:hover { background:#2e3844; border-color:#5a6b84; color:#fff; }
+    .ng-button:active:not(.ng-primary), .ng-mini:active { background:#28303b; }
+    .ng-button:disabled, .ng-mini:disabled { opacity:.35; cursor:default; }
+    .ng-button:disabled:hover, .ng-mini:disabled:hover { background:#232a34; border-color:#394351; color:#d8e0ea; }
+    .ng-link:hover { color:#fff; text-decoration:underline; }
+    .ng-more:hover { background:#2e3844; border-color:#5a6b84; color:#fff; }
+    .ng-chip-x:hover { color:#fff; background:#ffffff22; border-radius:4px; }
+    .ng-kind:hover { background:#202630; color:#fff; }
+    .ng-kind.active:hover { background:#24364a; color:#fff; }
+    .ng-star:hover { border-color:#ffd76a; color:#fff; transform:scale(1.08); }
+    .ng-check:hover { color:#fff; }
+    .ng-tag-click:hover, button.ng-trigger:hover { border-color:#66a8ff; color:#fff; }
+    .ng-tag.copied, button.ng-trigger.copied { border-color:#7fd6a4; color:#7fd6a4; }
+    .ng-resource-click:hover { border-color:#66a8ff; }
+    .ng-resource-click:hover .ng-resource-link { color:#fff; }
+    .ng-gallery-thumb:hover { border-color:#8aa0b8; }
+    .ng-gallery-nav:hover { background:#111820f0; color:#fff; }
+    .ng-photo-actions .ng-button:hover:not(.ng-primary) { background:#2e3844; border-color:#5a6b84; }
+    .ng-dl-folder-row:hover .ng-dl-folder { color:#fff; }
+    .ng-folder-row:hover .ng-folder { color:#fff; }
+    .ill-folder-expand:hover { background:#28313d; color:#fff; }
+    .ng-stack-row .ng-mini:hover { background:#2e3844; border-color:#5a6b84; color:#fff; }
     .ng-more { display:block; margin:14px auto 0; padding:9px 16px; font-size:11px; }
     .ng-detail { min-width:0; min-height:0; overflow:hidden; border-left:1px solid #303844; background:#171b22; }
     .ng-detail-scroll { height:100%; overflow:auto; padding-bottom:18px; }
