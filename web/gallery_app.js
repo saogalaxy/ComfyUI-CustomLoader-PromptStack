@@ -1797,23 +1797,27 @@ class GalleryApp {
   renderTriggerEditor(item, kind, triggerWords) {
     const block = el("div", "ng-trigger-block");
     block.appendChild(el("h3", "", "Trigger words"));
-    const tagWrap = el("div", "ng-tags");
-    for (const word of (triggerWords || []).slice(0, 24)) {
-      const chip = el("span", "ng-tag ng-trigger", word);
-      chip.title = "Click to add to trigger text";
-      chip.addEventListener("click", () => {
-        const current = ta.value.trim();
-        if (!current.toLowerCase().includes(String(word).toLowerCase())) ta.value = current ? `${current}, ${word}` : String(word);
-      });
-      tagWrap.appendChild(chip);
-    }
-    if (tagWrap.childElementCount) block.appendChild(tagWrap);
-
-    const preset = el("select", "ng-select ng-mini-select");
     const ta = el("textarea", "ng-input ng-trigger-text");
     ta.rows = 2;
     ta.value = item.activation_text || (triggerWords || []).join(", ");
     ta.placeholder = "Trigger words";
+    ta.addEventListener("input", () => { item.activation_text = ta.value; });
+    block.appendChild(ta);
+    const tagWrap = el("div", "ng-tags");
+    for (const word of (triggerWords || []).slice(0, 24)) {
+      const chip = el("button", "ng-tag ng-trigger", word);
+      chip.type = "button";
+      chip.title = "Click to add to trigger text";
+      chip.addEventListener("click", () => {
+        const current = ta.value.trim();
+        if (!current.toLowerCase().includes(String(word).toLowerCase())) ta.value = current ? `${current}, ${word}` : String(word);
+        item.activation_text = ta.value;
+      });
+      tagWrap.appendChild(chip);
+    }
+    if (tagWrap.childElementCount) block.appendChild(tagWrap);
+    const preset = el("select", "ng-select ng-mini-select");
+    preset.title = "Trigger preset";
     const nameInput = el("input", "ng-input ng-mini-input");
     nameInput.type = "text";
     nameInput.placeholder = "name for a new trigger";
@@ -1853,7 +1857,9 @@ class GalleryApp {
         if (data.activation_text != null && !item.activation_text) ta.value = data.activation_text;
       }).catch(() => {});
 
-    block.append(preset, ta, nameInput, actions, status);
+    const presetRow = el("div", "ng-trigger-actions");
+    presetRow.append(preset, nameInput);
+    block.append(presetRow, actions, status);
     return block;
   }
 
@@ -1880,27 +1886,7 @@ class GalleryApp {
       facts.appendChild(el("span", "ng-fact", text));
     }
     wrap.appendChild(facts);
-    // Civitai match status (fork parity)
-    const match = el("div", `ng-match ${item.model_id || item.version_id ? "is-matched" : "is-unmatched"}`,
-      item.model_id || item.version_id
-        ? `Civitai match: ${[item.model_id && `model ${item.model_id}`, item.version_id && `version ${item.version_id}`].filter(Boolean).join(" · ")}`
-        : "No Civitai match");
-    wrap.appendChild(match);
-    // File information (fork parity)
-    const fileInfo = el("div", "ng-facts ng-file-info");
-    for (const text of [kind, item.name, item.folder || "model root", item.base_model, item.creator, sizeLabel((item.size || 0) / 1024)].filter(Boolean)) {
-      fileInfo.appendChild(el("span", "ng-fact", String(text)));
-    }
-    wrap.appendChild(fileInfo);
-    if (Array.isArray(item.tags) && item.tags.length) {
-      const tags = el("div", "ng-tags");
-      for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
-      wrap.appendChild(tags);
-    }
-    // Trigger words (fork parity): read-only tags + editable trigger + presets.
-    const triggerWords = Array.isArray(item.trained_words) && item.trained_words.length ? item.trained_words : (item.activation_text ? [item.activation_text] : []);
-    wrap.appendChild(this.renderTriggerEditor(item, kind, triggerWords));
-    if (item.description) wrap.appendChild(el("p", "ng-description", stripHtml(item.description).slice(0, 600)));
+    // Actions directly under the photo: open / delete / move.
     const links = el("div", "ng-download-box");
     if (item.model_id) links.append(button("Open on Civitai", () => window.open(civitaiModelUrl(item.model_id), "_blank", "noopener"), "ng-button"));
     // Delete local model + rescan (fork parity)
@@ -1958,7 +1944,30 @@ class GalleryApp {
       }, inStack ? "ng-button" : "ng-primary"));
       wrap.appendChild(box);
     }
+    // Trigger words edit section above the mini stack.
+    const triggerWords = Array.isArray(item.trained_words) && item.trained_words.length ? item.trained_words : (item.activation_text ? [item.activation_text] : []);
+    wrap.appendChild(this.renderTriggerEditor(item, kind, triggerWords));
+    // Mini LoRA stack directly under the photo actions.
     wrap.appendChild(this.renderStackPanel());
+    // Reference details below the interactive sections.
+    // Civitai match status (fork parity)
+    const match = el("div", `ng-match ${item.model_id || item.version_id ? "is-matched" : "is-unmatched"}`,
+      item.model_id || item.version_id
+        ? `Civitai match: ${[item.model_id && `model ${item.model_id}`, item.version_id && `version ${item.version_id}`].filter(Boolean).join(" · ")}`
+        : "No Civitai match");
+    wrap.appendChild(match);
+    // File information (fork parity)
+    const fileInfo = el("div", "ng-facts ng-file-info");
+    for (const text of [kind, item.name, item.folder || "model root", item.base_model, item.creator, sizeLabel((item.size || 0) / 1024)].filter(Boolean)) {
+      fileInfo.appendChild(el("span", "ng-fact", String(text)));
+    }
+    wrap.appendChild(fileInfo);
+    if (Array.isArray(item.tags) && item.tags.length) {
+      const tags = el("div", "ng-tags");
+      for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
+      wrap.appendChild(tags);
+    }
+    if (item.description) wrap.appendChild(el("p", "ng-description", stripHtml(item.description).slice(0, 600)));
     return wrap;
   }
 
