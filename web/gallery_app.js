@@ -216,6 +216,12 @@ class GalleryApp {
     this.favoriteFolder = this.prefs.favoriteFolder || "";
     this.downloadSubfolder = this.prefs.downloadSubfolder || ""; // subfolder under the model root
     this.downloadRoot = ""; // per-kind root override (blank = ComfyUI default)
+    this.dlType = ""; // download path editor: root kind override ("" = auto from model)
+    this.dlBase = this.prefs.dlBase || ""; // base-model dir segment
+    this.dlCategory = this.prefs.dlCategory || ""; // category dir segment
+    this.dlFile = ""; // filename override ("" = Civitai file name)
+    this.dlAbs = ""; // absolute folder override ("" = under the model root)
+    this.dlPathOpen = true; // path editor expanded
     this.mutedCreators = Array.isArray(this.prefs.mutedCreators) ? this.prefs.mutedCreators : [];
     this.revealed = new Set();
     this.photoBase = "";
@@ -423,6 +429,8 @@ class GalleryApp {
       expandedFolders: this.expandedFolders,
       favoriteFolder: this.favoriteFolder,
       downloadSubfolder: this.downloadSubfolder,
+      dlBase: this.dlBase,
+      dlCategory: this.dlCategory,
       mutedCreators: this.mutedCreators,
     });
   }
@@ -1761,7 +1769,7 @@ class GalleryApp {
       button("Open on Civitai", () => window.open(civitaiModelUrl(model.id, version?.id), "_blank", "noopener"), "ng-button"),
     );
     wrap.appendChild(downloadBox);
-    wrap.appendChild(this.buildDownloadLocation(model));
+    wrap.appendChild(this.buildDownloadLocation(model, version, file));
 
     // NOTE: trigger words are hidden on the Discover detail page (user preference).
     // They remain editable in Local detail + the canvas LoRA stack editor.
@@ -2672,59 +2680,182 @@ class GalleryApp {
   }
 
   // Download location control: pick model root + optional subfolder.
-  buildDownloadLocation(model) {
-    const kind = modelTypeIsLora(model) ? "loras" : this.kind === "unet" ? "unet" : "checkpoints";
+  // Download path editor (fork-style layout, clean-room): breadcrumb preview
+  // with Hide/Customize toggle; Type / Base Model / Category / Filename;
+  // absolute folder override + hint; resolved path; folder tree + new folder.
+  dlAutoKind(model) {
+    return modelTypeIsLora(model) ? "loras" : this.kind === "unet" ? "unet" : "checkpoints";
+  }
+
+  dlEffKind(model) {
+    return this.dlType || this.dlAutoKind(model);
+  }
+
+  dlEffRoot(model) {
+    const kind = this.dlEffKind(model);
+    return this.settings?.roots?.[kind] || "";
+  }
+
+  dlClean(value) {
+    return String(value || "").replace(/\\/g, "/").split("/").map((p) => p.trim()).filter(Boolean).join("/");
+  }
+
+  dlEffSub() {
+    return this.dlClean([this.dlBase, this.dlCategory, this.downloadSubfolder].filter(Boolean).join("/"));
+  }
+
+  dlFileName(file) {
+    const custom = String(this.dlFile || "").trim().replace(/\\/g, "/").split("/").pop();
+    return custom || String(file?.name || "civitai_model.safetensors");
+  }
+
+  // Folders of localItems are relative to the scanned model root, while the
+  // download root can be a deeper folder (e.g. .../Stablediffusion/1xl):
+  // relativize so picking a tree folder never duplicates path segments.
+  dlRelativize(folder, root) {
+    const f = this.dlClean(folder).split("/").filter(Boolean);
+    const r = this.dlClean(root).split("/").filter(Boolean);
+    if (!f.length || !r.length) return f.join("/");
+    let strip = 0;
+    for (let k = Math.min(f.length, r.length); k > 0; k -= 1) {
+      if (r.slice(-k).join("/").toLowerCase() === f.slice(0, k).join("/").toLowerCase()) { strip = k; break; }
+    }
+    return f.slice(strip).join("/");
+  }
+
+  dlResolved(model, file) {
+    const kind = this.dlEffKind(model);
+    const abs = String(this.dlAbs || "").trim();
+    const root = abs || this.dlEffRoot(model) || `<${kind} root>`;
+    const sub = this.dlEffSub();
+    const name = this.dlFileName(file);
+    return { kind, root, sub, name, full: `${root}${sub ? `/${sub}` : ""}/${name}`.replace(/\/+/g, "/") };
+  }
+
+  updateDownloadTarget(model, file, targetEl) {
+    if (!targetEl) return;
+    targetEl.textContent = `→ ${this.dlResolved(model, file).full}`;
+  }
+
+  buildDownloadLocation(model, version, file) {
+    const autoKind = this.dlAutoKind(model);
+    // normalize any previously stored subfolder against the current root
+    const normRoot = this.dlEffRoot(model);
+    const normSub = this.dlRelativize(this.downloadSubfolder, normRoot);
+    if (normSub !== this.dlClean(this.downloadSubfolder)) {
+      this.downloadSubfolder = normSub;
+      this.persist();
+    }
     const wrap = el("div", "ng-download-loc");
-    const label = el("label", "ng-field-label", "Download location");
-    const rootSelect = el("select", "ng-select ng-mini-select");
-    // root options: default + registered roots for this kind
-    const roots = (this.settings?.roots?.[kind] ? [this.settings.roots[kind]] : [])
-      .concat(this.settings?.download_dirs?.[kind] ? [this.settings.download_dirs[kind]] : []);
-    const defaultRoot = this.settings?.roots?.[kind] || "";
-    rootSelect.appendChild(new Option(`ComfyUI default${defaultRoot ? ` (${defaultRoot})` : ""}`, ""));
-    for (const r of [...new Set(roots.filter(Boolean))]) rootSelect.appendChild(new Option(r, r));
-    // registered model folders (if exposed)
-    const known = (this.settings?.model_folders?.[kind] || this.settings?.roots_all?.[kind] || []);
-    for (const r of known) if (![...rootSelect.options].some((o) => o.value === r)) rootSelect.appendChild(new Option(r, r));
-    rootSelect.value = this.downloadRoot || "";
-    rootSelect.addEventListener("change", () => { this.downloadRoot = rootSelect.value; });
-    // Root override is hidden for now (user preference): the tree picks the
-    // subfolder under the default root, which is already the top level.
-    rootSelect.hidden = true;
-    const sub = el("input", "ng-input ng-mini-input");
-    sub.type = "text";
-    sub.placeholder = "subfolder (optional), e.g. myloras";
-    sub.value = this.downloadSubfolder || "";
-    sub.addEventListener("input", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); refreshTree(); });
-    sub.addEventListener("change", () => { this.downloadSubfolder = sub.value.trim(); this.persist(); this.updateDownloadTarget(model, kind, targetEl); refreshTree(); });
-    const targetEl = el("div", "ng-note ng-dl-target", "");
-    // Folder tree picker + "New folder".
+    const preview = el("div", "ng-path-summary-row");
+    const previewMain = el("div", "ng-path-summary-main");
+    const previewIcon = el("span", "ng-path-folder-icon", "📁");
+    const previewText = el("span", "ng-path-summary-text", "");
+    previewMain.append(previewIcon, previewText);
+    const toggle = el("button", "ng-path-toggle-btn", "");
+    toggle.type = "button";
+    const syncToggle = () => {
+      toggle.replaceChildren(
+        el("span", "", this.dlPathOpen ? "Hide path options" : "Customize path"),
+        el("i", "", this.dlPathOpen ? "▴" : "▾"),
+      );
+      toggle.setAttribute("aria-expanded", String(this.dlPathOpen));
+    };
+    syncToggle();
+    toggle.addEventListener("click", () => { this.dlPathOpen = !this.dlPathOpen; syncToggle(); editor.hidden = !this.dlPathOpen; });
+    preview.append(previewMain, toggle);
+    wrap.appendChild(preview);
+
+    const editor = el("div", "ng-path-editor");
+    editor.hidden = !this.dlPathOpen;
+    const grid = el("div", "ng-path-grid");
+    const typeField = el("label", "ng-path-field", "Type");
+    const typeSelect = el("select", "ng-select ng-path-small");
+    for (const [value, label] of [["loras", "LoRA"], ["checkpoints", "Checkpoint"], ["unet", "UNet"]]) typeSelect.appendChild(new Option(label, value));
+    typeSelect.value = this.dlEffKind(model);
+    typeSelect.addEventListener("change", () => { this.dlType = typeSelect.value === autoKind ? "" : typeSelect.value; this.refreshDownloadLocation(model, version, file); });
+    typeField.appendChild(typeSelect);
+    const baseField = el("label", "ng-path-field", "Base Model");
+    const baseInput = el("input", "ng-input ng-path-small");
+    baseInput.type = "text"; baseInput.placeholder = "Pony"; baseInput.value = this.dlBase || "";
+    baseInput.addEventListener("input", () => { this.dlBase = baseInput.value.trim(); this.persist(); this.refreshDownloadPreview(model, file); });
+    baseField.appendChild(baseInput);
+    const catField = el("label", "ng-path-field", "Category");
+    const catInput = el("input", "ng-input ng-path-small");
+    catInput.type = "text"; catInput.placeholder = "sexy"; catInput.value = this.dlCategory || "";
+    catInput.addEventListener("input", () => { this.dlCategory = catInput.value.trim(); this.persist(); this.refreshDownloadPreview(model, file); });
+    catField.appendChild(catInput);
+    const fileField = el("label", "ng-path-field", "Filename");
+    const fileInput = el("input", "ng-input ng-path-small");
+    fileInput.type = "text"; fileInput.placeholder = String(file?.name || ""); fileInput.value = this.dlFile || "";
+    fileInput.addEventListener("input", () => { this.dlFile = fileInput.value; this.refreshDownloadPreview(model, file); });
+    fileField.appendChild(fileInput);
+    grid.append(typeField, baseField, catField, fileField);
+    editor.appendChild(grid);
+
+    const absField = el("label", "ng-path-field ng-path-full", "Save to folder (absolute path, optional)");
+    const absInput = el("input", "ng-input ng-path-small");
+    absInput.type = "text"; absInput.placeholder = this.dlEffRoot(model) || ""; absInput.value = this.dlAbs || "";
+    absInput.addEventListener("input", () => { this.dlAbs = absInput.value.trim(); this.refreshDownloadPreview(model, file); this.renderDownloadFolderTree(tree, model, file); });
+    absField.appendChild(absInput);
+    editor.appendChild(absField);
+    editor.appendChild(el("p", "ng-hint", "When set, the file is saved directly in this folder and the base model / category fields are ignored. The folder must already exist on disk."));
+
+    // Folder tree picker + inline new folder (Electron-safe, no prompt()).
     const tree = el("div", "ng-dl-folder-tree");
-    const refreshTree = () => this.renderDownloadFolderTree(tree, kind, sub, model, targetEl, refreshTree);
-    const newFolderBtn = el("button", "ng-mini ng-new-folder", "＋ New folder");
-    newFolderBtn.type = "button";
-    newFolderBtn.addEventListener("click", async () => {
-      const name = window.prompt("New folder name (inside the selected root)", "");
-      if (name == null || !name.trim()) return;
-      const base = (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/\/+$/g, "");
-      const next = (base ? base + "/" : "") + name.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    const newRow = el("div", "ng-new-folder-row");
+    const newInput = el("input", "ng-input ng-path-small");
+    newInput.type = "text"; newInput.placeholder = "New folder name";
+    const newBtn = el("button", "ng-mini", "＋ New folder");
+    newBtn.type = "button";
+    newBtn.addEventListener("click", async () => {
+      const name = this.dlClean(newInput.value);
+      if (!name || name.includes("/")) { this.setStatus("Type a single folder name first", true); return; }
+      const eff = this.dlResolved(model, file);
+      const next = this.dlClean([eff.sub, name].filter(Boolean).join("/"));
       try {
-        await postJson("/illustrious/gallery/mkdir", { kind, subfolder: next, ...(this.downloadRoot ? { target_root: this.downloadRoot, root: this.downloadRoot } : {}) });
-        this.downloadSubfolder = next;
-        sub.value = next;
+        await postJson("/illustrious/gallery/mkdir", { kind: eff.kind, subfolder: next, ...(eff.root && !eff.root.startsWith("<") ? { target_root: eff.root, root: eff.root } : {}) });
+        this.downloadSubfolder = this.dlClean([this.downloadSubfolder, name].filter(Boolean).join("/"));
         this.persist();
-        this.updateDownloadTarget(model, kind, targetEl);
-        if (this.view === "local" || true) await this.loadLocal(true).catch(() => {});
-        refreshTree();
+        newInput.value = "";
+        await this.loadLocal(true).catch(() => {});
+        this.renderDownloadFolderTree(tree, model, file);
+        this.refreshDownloadPreview(model, file);
         this.setStatus(`Created folder ${next}`);
       } catch (error) { this.setStatus(String(error?.message || error), true); }
     });
-    wrap.append(label, rootSelect, sub, newFolderBtn, tree, targetEl);
-    this.updateDownloadTarget(model, kind, targetEl);
-    refreshTree();
-    // root change also updates target preview
-    rootSelect.addEventListener("change", () => this.updateDownloadTarget(model, kind, targetEl));
+    newRow.append(newInput, newBtn);
+    editor.append(newRow, tree);
+    wrap.appendChild(editor);
+
+    const targetEl = el("div", "ng-note ng-dl-target", "");
+    wrap.appendChild(targetEl);
+    // Initial paint directly (wrap may not be attached yet, so the scoped
+    // refresh helper would find nothing).
+    const initial = this.dlResolved(model, file).full;
+    previewText.textContent = initial;
+    previewMain.title = initial;
+    targetEl.textContent = `→ ${initial}`;
+    this.renderDownloadFolderTree(tree, model, file);
     return wrap;
+  }
+
+  refreshDownloadPreview(model, file) {
+    const scope = document.querySelector(".ng-detail-scroll");
+    const text = scope?.querySelector(".ng-path-summary-text");
+    const target = scope?.querySelector(".ng-dl-target");
+    const full = this.dlResolved(model, file).full;
+    if (text) { text.textContent = full; text.parentElement.title = full; }
+    if (target) target.textContent = `→ ${full}`;
+  }
+
+  refreshDownloadLocation(model, version, file) {
+    // Rebuild the path section so kind/root changes re-relativize the tree.
+    const scroll = document.querySelector(".ng-detail-scroll");
+    const old = scroll?.querySelector(".ng-download-loc");
+    if (!old) return;
+    const fresh = this.buildDownloadLocation(model, version, file);
+    old.replaceWith(fresh);
   }
 
   // Folder tree for moving a local model; selecting a folder sets destination.
@@ -2781,17 +2912,21 @@ class GalleryApp {
     for (const top of children.get("") || []) renderNode(top, 0);
   }
 
-  renderDownloadFolderTree(host, kind, subInput, model, targetEl, refresh) {
+  renderDownloadFolderTree(host, model, file) {
     if (!host) return;
+    const kind = this.dlEffKind(model);
+    const effRoot = (this.dlAbs || "").trim() || this.dlEffRoot(model);
     const items = this.localItems?.[kind] || [];
     const set = new Set();
     for (const it of items) {
-      const parts = String(it.folder || "").split("/").filter(Boolean);
+      const rel = this.dlRelativize(it.folder, effRoot);
+      if (!rel) continue; // the download root itself: already top level
+      const parts = rel.split("/").filter(Boolean);
       let p = "";
       for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); }
     }
     // include currently-selected subfolder even if not yet on disk
-    const current = (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/\/+$/g, "");
+    const current = this.dlClean(this.downloadSubfolder);
     if (current) {
       const parts = current.split("/").filter(Boolean); let p = "";
       for (const part of parts) { p = p ? `${p}/${part}` : part; set.add(p); }
@@ -2817,10 +2952,9 @@ class GalleryApp {
         // itself is top-level, so no separate "(root)" row is needed.
         const next = current === path ? "" : path;
         this.downloadSubfolder = next;
-        if (subInput) subInput.value = next;
         this.persist();
-        this.updateDownloadTarget(model, kind, targetEl);
-        refresh();
+        this.refreshDownloadPreview(model, file);
+        this.renderDownloadFolderTree(host, model, file);
       });
       return b;
     };
@@ -2850,27 +2984,19 @@ class GalleryApp {
     for (const top of children.get("") || []) renderNode(top, 0);
   }
 
-  updateDownloadTarget(model, kind, targetEl) {
-  }
-
-  updateDownloadTarget(model, kind, targetEl) {
-    if (!targetEl) return;
-    const root = this.downloadRoot || this.settings?.roots?.[kind] || `<${kind} root>`;
-    const sub = (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-    targetEl.textContent = `→ ${root}${sub ? "/" + sub : ""}`;
-  }
-
   async queueDownload(model, version, file, addToStack) {
-    const kind = modelTypeIsLora(model) ? "loras" : this.kind === "unet" ? "unet" : "checkpoints";
+    const eff = this.dlResolved(model, file);
+    const kind = eff.kind;
     this.setStatus(`Queueing ${model.name || "model"}…`);
     try {
+      const outFile = { ...(file || {}), name: eff.name };
       const data = await postJson("/illustrious/gallery/downloads", {
         kind,
         model,
         version,
-        file,
-        subfolder: (this.downloadSubfolder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""),
-        ...(this.downloadRoot ? { root: this.downloadRoot, target_root: this.downloadRoot } : {}),
+        file: outFile,
+        subfolder: eff.sub,
+        ...(!eff.root.startsWith("<") && this.dlAbs ? { root: eff.root, target_root: eff.root } : {}),
       });
       if (addToStack && data.relative_path) {
         const target = this.stackNode();
@@ -3297,6 +3423,23 @@ function ensureStyle() {
     .ng-download-box > * { flex:1; }
     .ng-trigger-block, .ng-prompt-block { padding:0 15px 12px; }
     .ng-trigger-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .ng-path-summary-row { display:flex; align-items:center; gap:8px; padding:0 15px 8px; }
+    .ng-path-summary-main { flex:1 1 auto; display:flex; align-items:center; gap:7px; min-width:0; padding:6px 9px; border:1px solid #29313b; border-radius:7px; background:#101319; }
+    .ng-path-folder-icon { font-size:12px; }
+    .ng-path-summary-text { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#c8d3e2; font-size:10px; }
+    .ng-path-toggle-btn { display:flex; align-items:center; gap:5px; padding:4px 8px; border:1px solid #3a4452; border-radius:6px; background:#1d222a; color:#cfe0ff; font-size:10px; cursor:pointer; white-space:nowrap; }
+    .ng-path-toggle-btn:hover { border-color:#5a6b84; }
+    .ng-path-toggle-btn i { font-style:normal; font-size:9px; color:#8aa0b8; }
+    .ng-path-editor { display:flex; flex-direction:column; gap:8px; padding:0 15px 10px; }
+    .ng-path-editor[hidden] { display:none; }
+    .ng-path-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .ng-path-field { display:flex; flex-direction:column; gap:4px; color:#aab5c3; font-size:10px; }
+    .ng-path-full { grid-column:1 / -1; }
+    .ng-path-small { height:30px !important; padding:0 8px !important; font-size:10px !important; }
+    select.ng-path-small { height:30px !important; font-size:10px !important; }
+    .ng-hint { color:#8a94a3; font-size:10px; line-height:1.45; margin:0; }
+    .ng-new-folder-row { display:flex; gap:6px; }
+    .ng-new-folder-row .ng-input { flex:1 1 auto; }
     .ng-resource.is-static { cursor:default; opacity:.85; }
     .ng-resource-installed { color:#7fd6a4; font-size:10px; }
     .ng-resource-link { align-self:flex-end; color:#66a8ff; font-size:10px; white-space:nowrap; }
