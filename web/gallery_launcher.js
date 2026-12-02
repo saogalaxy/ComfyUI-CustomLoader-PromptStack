@@ -110,7 +110,7 @@ function makeFab(id, title) {
   fab.className = "ng-fab";
   fab.title = title;
   fab.setAttribute("aria-label", title);
-  fab.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z"/><path d="M12 11L4 6.5M12 11l8-4.5M12 11v9"/></svg>';
+  fab.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7.5 9.5h9M7.5 13.5h9M7.5 17.5h9" stroke-width="2.6"/></svg>';
   fab.addEventListener("click", openGallery);
   document.body.appendChild(fab);
   return fab;

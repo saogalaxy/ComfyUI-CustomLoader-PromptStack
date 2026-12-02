@@ -270,7 +270,7 @@ class GalleryApp {
     const shell = el("div", "ng-app");
     const topbar = el("header", "ng-topbar");
     const brand = el("div", "ng-brand");
-    brand.append(svg('<path d="m3 9 13-6 13 6-13 6L3 9Z"/><path d="m3 16 13 6 13-6M3 23l13 6 13-6"/>'), el("span", "", "ModelVault"));
+    brand.append(svg('<rect x="2.5" y="2.5" width="15" height="15" rx="4"/><path d="M6.5 8h7M6.5 11.5h7M6.5 15h7" stroke-width="2.4" stroke-linecap="round"/>'), el("span", "", "ModelVault"));
 
     this.tabs = el("nav", "ng-tabs");
     this.tabButtons = {};
