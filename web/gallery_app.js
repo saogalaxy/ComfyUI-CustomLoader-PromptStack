@@ -2207,6 +2207,23 @@ class GalleryApp {
       const baseLabel = el("label", "ng-field-label", "Base Model"); baseLabel.appendChild(baseInput);
       const catLabel = el("label", "ng-field-label", "Category"); catLabel.appendChild(catInput);
       const nameLabel = el("label", "ng-field-label", "Filename"); nameLabel.appendChild(nameInput);
+      // Folder tree picker (sets Category). Kept from the old inline mover:
+      // it is the fastest way to drop into an existing folder.
+      const treeProxy = el("input");
+      treeProxy.type = "hidden";
+      treeProxy.value = catInput.value;
+      const treeLabel = el("label", "ng-field-label", "Or pick a folder");
+      const treeHost = el("div", "ng-dl-folder-tree ng-move-tree");
+      const refreshMoveTree = () => {
+        treeProxy.value = catInput.value.trim();
+        this.renderMoveFolderTree(treeHost, typeSelect.value, item, treeProxy, null, (picked) => {
+          catInput.value = picked;
+          treeProxy.value = picked;
+          updateMoveTarget();
+          refreshMoveTree();
+        });
+      };
+      treeLabel.appendChild(treeHost);
       const moveStatus = el("div", "ng-note");
       const moveTarget = el("div", "ng-note ng-dl-target");
       const updateMoveTarget = () => {
@@ -2215,8 +2232,12 @@ class GalleryApp {
         moveTarget.textContent = `→ ${(this.settings?.roots?.[typeSelect.value] || typeSelect.value) + (sub ? `/${sub}` : "")}/${nameInput.value.trim() || fileLabel(item.name)}`;
       };
       for (const input of [baseInput, catInput, nameInput]) input.addEventListener("input", updateMoveTarget);
-      typeSelect.addEventListener("change", updateMoveTarget);
+      typeSelect.addEventListener("change", () => { updateMoveTarget(); refreshMoveTree(); });
       updateMoveTarget();
+      refreshMoveTree();
+      if (!this.localItems[typeSelect.value]) {
+        this.ensureAllLocal().then(() => { if (treeHost.isConnected) refreshMoveTree(); }).catch(() => {});
+      }
       const moveGo = button("Move Asset", async () => {
         const parts = [baseInput.value.trim(), catInput.value.trim()].map((p) => String(p || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter(Boolean);
         moveStatus.textContent = "Moving…";
@@ -2235,7 +2256,7 @@ class GalleryApp {
       const moveCancel = button("Cancel", () => { moveSection.hidden = true; moveStatus.textContent = ""; }, "ng-mini ng-btn-slim");
       const moveActions = el("div", "ng-download-actions");
       moveActions.append(moveGo, moveCancel);
-      moveSection.append(typeRow, baseLabel, catLabel, nameLabel, moveActions, moveTarget, moveStatus);
+      moveSection.append(typeRow, baseLabel, catLabel, treeLabel, nameLabel, moveActions, moveTarget, moveStatus);
       moveSection.hidden = true;
     }
     wrap.appendChild(moveSection);
@@ -3699,7 +3720,7 @@ class GalleryApp {
   }
 
   // Folder tree for moving a local model; selecting a folder sets destination.
-  renderMoveFolderTree(host, kind, item, subInput, targetEl) {
+  renderMoveFolderTree(host, kind, item, subInput, targetEl, onPick) {
     if (!host) return;
     const items = this.localItems?.[kind] || [];
     const set = new Set();
@@ -3730,7 +3751,8 @@ class GalleryApp {
         if (targetEl) targetEl.textContent = `→ ${path || "model root"}`;
         host.querySelectorAll(".ng-dl-folder").forEach((n) => n.classList.remove("active"));
         b.classList.add("active");
-        this.renderMoveFolderTree(host, kind, item, subInput, targetEl);
+        if (onPick) onPick(path);
+        else this.renderMoveFolderTree(host, kind, item, subInput, targetEl);
       });
       return b;
     };
@@ -3743,7 +3765,7 @@ class GalleryApp {
       const caret = el("button", `ng-folder-caret${hasChildren ? "" : " leaf"}`, hasChildren ? (isExpanded ? "▾" : "▸") : "");
       caret.type = "button";
       caret.tabIndex = hasChildren ? 0 : -1;
-      caret.addEventListener("click", (event) => { event.stopPropagation(); if (!hasChildren) return; expanded[path] = !isExpanded; this.renderMoveFolderTree(host, kind, item, subInput, targetEl); });
+      caret.addEventListener("click", (event) => { event.stopPropagation(); if (!hasChildren) return; expanded[path] = !isExpanded; this.renderMoveFolderTree(host, kind, item, subInput, targetEl, onPick); });
       row.append(caret, mkSelect(path, path.split("/").pop(), current === path));
       host.appendChild(row);
       if (hasChildren && isExpanded) for (const child of kids) renderNode(child, depth + 1);
