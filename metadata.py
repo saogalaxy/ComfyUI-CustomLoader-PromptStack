@@ -155,7 +155,7 @@ def read_sidecar_info(model_path: str) -> dict[str, Any]:
             if v0.get("baseModel"):
                 info["base_model"] = str(v0["baseModel"])
 
-    # Stability Matrix / Civitai Manager cm-info
+    # Stability Matrix cm-info sidecars
     cm = _load_json(base + ".cm-info.json")
     if cm:
         if cm.get("ModelName"):

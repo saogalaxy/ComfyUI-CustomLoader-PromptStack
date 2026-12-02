@@ -2,7 +2,7 @@
 
 Custom model loaders that show **preview image + activation/prompt info right on the node**, plus a prompt stacker node. Built around Illustrious-style sidecars, but loads **any model** ComfyUI supports.
 
-The Gallery browser is an independent implementation using Civitai's public API and ComfyUI's model folders; it does not embed or require CivitaiManager source code. Civitai does not expose a personal download-history endpoint, so the **Downloads** view tracks jobs queued by this package locally.
+The Gallery browser is an independent implementation using Civitai's public API and ComfyUI's model folders. Civitai does not expose a personal download-history endpoint, so the **Downloads** view tracks jobs queued by this package locally.
 
 ## Nodes (`illustrious` category)
 
@@ -22,7 +22,7 @@ The Gallery browser is an independent implementation using Civitai's public API 
 
 Any model works; models with sidecars show previews and trigger info, models without just load normally.
 
-The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. Discover, Photos, Local, Favorites, Downloads, and Settings all use this package's own backend, so CivitaiManager is not required and can be uninstalled.
+The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecars, Civitai `.api_info.json`, and Stability Matrix `.cm-info.json` files. Trained words populate the default activation text; tags appear on the active LoRA row, and **Add tags to trigger** appends them to its live activation text. Discover, Photos, Local, Favorites, Downloads, and Settings all run on this package's own backend with no extra dependencies.
 
 ## Example workflows
 
