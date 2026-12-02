@@ -217,6 +217,7 @@ function readCombinedPromptStack(node) {
       name: String(item.name || "prompt"),
       text: String(item.text || ""),
       on: item.on !== false,
+      neg: item.neg === true,
     }));
 }
 
@@ -670,7 +671,8 @@ function renderLauncherPromptStack(node) {
   const header = document.createElement("div");
   header.className = "ill-launcher-prompt-stack-head";
   const title = document.createElement("strong");
-  title.textContent = `Prompt Stack (${prompts.length})`;
+  const negCount = prompts.filter((item) => item?.neg && item?.on !== false).length;
+  title.textContent = `Prompt Stack (${prompts.length})${negCount ? ` · ${negCount} neg` : ""}`;
   const separator = document.createElement("select");
   separator.className = "ill-launcher-separator";
   for (const [value, label] of [["comma", "comma"], ["newline", "newline"], ["space", "space"]]) {
@@ -718,6 +720,16 @@ function renderLauncherPromptStack(node) {
       node.setDirtyCanvas?.(true, true);
     });
     body.append(name, text);
+    // Route this entry to the positive or the neg_prompt output lead.
+    const route = actionButton(item.neg ? "neg" : "pos", () => {
+      item.neg = !item.neg;
+      commitCombinedPromptStack(node);
+      renderLauncherPromptStack(node);
+      node.setDirtyCanvas?.(true, true);
+    });
+    route.className = "ill-launcher-move";
+    route.title = item.neg ? "Sends to the neg_prompt output (click for positive)" : "Sends to the prompt output (click for negative)";
+    route.style.minWidth = "34px";
     const remove = actionButton("×", () => {
       node.__illPromptStack.splice(index, 1);
       commitCombinedPromptStack(node);
@@ -738,7 +750,7 @@ function renderLauncherPromptStack(node) {
     down.title = "Move down";
     down.disabled = index === prompts.length - 1;
     order.append(up, down);
-    row.append(enabled, body, order, remove);
+    row.append(enabled, body, route, order, remove);
     host.appendChild(row);
   }
 }

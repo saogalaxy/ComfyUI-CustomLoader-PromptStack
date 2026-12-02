@@ -69,6 +69,7 @@ function readStack(node) {
       name: String(item.name || "prompt"),
       text: String(item.text || ""),
       on: item.on !== false,
+      neg: item.neg === true,
     }));
 }
 
@@ -206,7 +207,15 @@ function renderStack(node) {
     const actions = document.createElement("div");
     actions.className = "ill-ps-row-actions";
     actions.style.flexDirection = "column";
+    const routeLabel = item.neg ? "Neg" : "Pos";
+    const route = smallButton(routeLabel, () => {
+      item.neg = !item.neg;
+      commit(node);
+      renderStack(node);
+    });
+    route.title = item.neg ? "Sends to negative (click for positive)" : "Sends to positive (click for negative)";
     actions.append(
+      route,
       smallButton("Up", () => moveItem(node, index, -1)),
       smallButton("Down", () => moveItem(node, index, 1)),
       smallButton("Save", () => saveStackItem(node, item)),
@@ -244,7 +253,7 @@ function togglePrompt(node, prompt) {
   const stack = node.__illPromptStack || (node.__illPromptStack = []);
   const index = stack.findIndex((item) => item.id === prompt.id);
   if (index >= 0) stack.splice(index, 1);
-  else stack.push({ id: prompt.id, name: prompt.name, text: prompt.text, on: true });
+  else stack.push({ id: prompt.id, name: prompt.name, text: prompt.text, on: true, neg: false });
   commit(node);
   renderStack(node);
   paintSelection(node);
@@ -322,6 +331,7 @@ function pushStackEntry(node, entry) {
     name: String(entry?.name || "prompt").slice(0, 120),
     text: String(entry?.text || ""),
     on: entry?.on !== false,
+    neg: entry?.neg === true,
   };
   if (!clean.text.trim()) return false;
   const existing = stack.findIndex((item) => item && item.id === clean.id);

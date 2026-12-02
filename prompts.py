@@ -263,6 +263,7 @@ def parse_prompt_stack(raw: Any) -> list[dict[str, Any]]:
                 "name": str(item.get("name") or ""),
                 "text": str(item.get("text") or ""),
                 "on": item.get("on") is not False,
+                "neg": item.get("neg") is True,
             }
         )
     return items
@@ -272,7 +273,19 @@ def join_prompt_stack(raw: Any, separator: str = "comma") -> str:
     sep = SEPARATORS.get(separator, ", ")
     parts = []
     for item in parse_prompt_stack(raw):
-        if not item["on"]:
+        if not item["on"] or item["neg"]:
+            continue
+        text = item["text"].strip()
+        if text:
+            parts.append(text)
+    return sep.join(parts)
+
+
+def join_neg_stack(raw: Any, separator: str = "comma") -> str:
+    sep = SEPARATORS.get(separator, ", ")
+    parts = []
+    for item in parse_prompt_stack(raw):
+        if not item["on"] or not item["neg"]:
             continue
         text = item["text"].strip()
         if text:

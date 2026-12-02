@@ -8,7 +8,7 @@ import comfy.utils
 import torch
 
 from .metadata import build_info_text, find_preview_path, read_sidecar_info, resolve_model_path
-from .prompts import SEPARATORS, join_prompt_stack
+from .prompts import SEPARATORS, join_neg_stack, join_prompt_stack
 
 
 def _load_preview_image(path: str | None):
@@ -235,8 +235,8 @@ class IllustriousCombinedStacker:
             }
         }
 
-    RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("model", "clip", "activation", "info", "prompt")
+    RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("model", "clip", "activation", "info", "prompt", "neg_prompt")
     FUNCTION = "apply"
     CATEGORY = "illustrious"
 
@@ -246,7 +246,8 @@ class IllustriousCombinedStacker:
         if merge_activation and activation:
             sep = SEPARATORS.get(prompt_separator, ", ")
             prompt = activation + (sep + prompt if prompt else "")
-        return (model, clip, activation, info, prompt)
+        neg_prompt = join_neg_stack(prompt_stack, prompt_separator)
+        return (model, clip, activation, info, prompt, neg_prompt)
 
 
 class IllustriousFullStacker:
@@ -293,8 +294,8 @@ class IllustriousFullStacker:
             }
         }
 
-    RETURN_TYPES = ("MODEL", "CLIP", "VAE", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("model", "clip", "vae", "activation", "info", "prompt")
+    RETURN_TYPES = ("MODEL", "CLIP", "VAE", "STRING", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("model", "clip", "vae", "activation", "info", "prompt", "neg_prompt")
     FUNCTION = "apply"
     CATEGORY = "illustrious"
 
@@ -312,7 +313,8 @@ class IllustriousFullStacker:
         if merge_activation and activation:
             sep = SEPARATORS.get(prompt_separator, ", ")
             prompt = activation + (sep + prompt if prompt else "")
-        return (model, clip, vae, activation, info, prompt)
+        neg_prompt = join_neg_stack(prompt_stack, prompt_separator)
+        return (model, clip, vae, activation, info, prompt, neg_prompt)
 
 
 class IllustriousPromptStacker:

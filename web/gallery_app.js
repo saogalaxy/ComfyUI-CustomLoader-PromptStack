@@ -2746,6 +2746,8 @@ class GalleryApp {
       enabled.checked = item?.on !== false;
       enabled.title = "Include this prompt";
       enabled.addEventListener("change", () => { item.on = enabled.checked; write(); this.renderDetail(); });
+      const route = button(item?.neg ? "neg" : "pos", () => { item.neg = !item.neg; write(); this.renderDetail(); }, "ng-mini");
+      route.title = item?.neg ? "Sends to the neg_prompt output (click for positive)" : "Sends to the prompt output (click for negative)";
       const body = el("div", "ng-stack-row-body");
       const name = el("input", "ng-stack-prompt-name");
       name.type = "text";
@@ -2758,7 +2760,7 @@ class GalleryApp {
       text.placeholder = "prompt text";
       text.addEventListener("input", () => { item.text = text.value; write(); });
       body.append(name, text);
-      row.append(enabled, body);
+      row.append(enabled, route, body);
       const order = el("div", "ng-stack-order");
       const up = button("▲", () => { if (index <= 0) return; const [it] = stack.splice(index, 1); stack.splice(index - 1, 0, it); write(); this.renderDetail(); }, "ng-mini");
       up.title = "Move up"; up.disabled = index === 0;
