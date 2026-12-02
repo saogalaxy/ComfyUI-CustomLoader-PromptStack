@@ -1,5 +1,5 @@
 {
-  "id": "977dbcf6-ae86-4e4b-8ceb-8b210e3e5bdf",
+  "id": "024f7b6c-f38e-4385-951a-efc88a8ac80c",
   "revision": 0,
   "last_node_id": 7,
   "last_link_id": 10,
@@ -488,7 +488,35 @@
         0
       ]
     },
-    "frontendVersion": "1.59.15"
+    "frontendVersion": "1.59.15",
+    "linearMode": true,
+    "linearData": {
+      "inputs": [
+        [
+          "024f7b6c-f38e-4385-951a-efc88a8ac80c:1:ckpt_name",
+          "ckpt_name"
+        ],
+        [
+          "024f7b6c-f38e-4385-951a-efc88a8ac80c:1:ill_preview_panel",
+          "ill_preview_panel"
+        ],
+        [
+          "024f7b6c-f38e-4385-951a-efc88a8ac80c:2:text",
+          "text"
+        ],
+        [
+          "024f7b6c-f38e-4385-951a-efc88a8ac80c:3:text",
+          "text"
+        ],
+        [
+          "024f7b6c-f38e-4385-951a-efc88a8ac80c:7:filename_prefix",
+          "Save location"
+        ]
+      ],
+      "outputs": [
+        "7"
+      ]
+    }
   },
   "version": 0.4
 }

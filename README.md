@@ -26,7 +26,9 @@ The LoRA Gallery reads Civitai tags and trained words from Civitai Manager `.jso
 
 ## Example workflows
 
-`example_workflows/` walks from single nodes up to the all-in-one stacker. Every file is validated against a live backend — import one via the ComfyUI menu (model names are examples; point the loaders at your own files).
+`example_workflows/` walks from single nodes up to the all-in-one stacker. Every file is validated against a live backend and carries its **App Mode control order** (checkpoint → LoRA → prompt → save location): open one and hit *Enter app mode* — the controls come ticked and ordered, ready to run.
+
+![Full stacker in App Mode](img/example-06-full-stacker-app.png)
 
 | File | What it shows |
 |---|---|

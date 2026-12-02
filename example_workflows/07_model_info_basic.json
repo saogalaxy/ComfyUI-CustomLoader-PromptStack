@@ -1,5 +1,5 @@
 {
-  "id": "303ba9cf-d65c-44d3-bf8f-b64442f9e096",
+  "id": "051ab7b7-9869-4d25-b1fb-4176f93b3cef",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -124,7 +124,23 @@
         0
       ]
     },
-    "frontendVersion": "1.59.15"
+    "frontendVersion": "1.59.15",
+    "linearMode": true,
+    "linearData": {
+      "inputs": [
+        [
+          "051ab7b7-9869-4d25-b1fb-4176f93b3cef:1:kind",
+          "kind"
+        ],
+        [
+          "051ab7b7-9869-4d25-b1fb-4176f93b3cef:1:name",
+          "name"
+        ]
+      ],
+      "outputs": [
+        "2"
+      ]
+    }
   },
   "version": 0.4
 }
