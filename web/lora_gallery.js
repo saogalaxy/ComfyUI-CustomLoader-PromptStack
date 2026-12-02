@@ -1653,11 +1653,27 @@ function renderCompactPromptTree(node) {
       select.className = "ill-prompt-tree-group";
       select.title = groupPath(group);
       // rename + delete group editing (fork parity)
-      const rename = actionButton("✎", async () => {
-        const name = window.prompt("Rename group", group.name);
-        if (name == null || !name.trim() || name.trim() === group.name) return;
-        await window.__illPromptStackAPI?.postAction?.({ action: "rename_group", id: group.id, name: name.trim() });
-        await reload();
+      const rename = actionButton("✎", () => {
+        // Inline rename (Comfy Desktop has no window.prompt).
+        const form = document.createElement("div");
+        form.className = "ill-prompt-edit-form";
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = group.name;
+        input.placeholder = "Group name";
+        const row = document.createElement("div");
+        row.className = "ill-row-save";
+        const save = actionButton("Save", async () => {
+          if (!input.value.trim() || input.value.trim() === group.name) { renderCompactPromptTree(node); return; }
+          await window.__illPromptStackAPI?.postAction?.({ action: "rename_group", id: group.id, name: input.value.trim() });
+          await reload();
+        });
+        const cancel = actionButton("Cancel", () => renderCompactPromptTree(node));
+        row.append(save, cancel);
+        form.append(input, row);
+        groupRow.replaceChildren(form);
+        input.focus();
+        input.select();
       });
       rename.className = "ill-folder-expand";
       rename.title = "Rename group";
@@ -1718,6 +1734,90 @@ function openPromptEditor(node, host, prompt, reload) {
   row.append(save, cancel, del);
   form.append(name, text, tags, row);
   host.replaceChildren(form);
+}
+
+// Inline create forms for the launcher Prompt Builder (Comfy Desktop has
+// no window.prompt, so the old dialog-based buttons silently did nothing).
+function ensurePromptFormHost(node) {
+  const ui = node.__illGallery;
+  if (!ui?.promptPanel) return null;
+  if (!ui.promptFormHost) {
+    ui.promptFormHost = document.createElement("div");
+    ui.promptPanel.prepend(ui.promptFormHost);
+  }
+  return ui.promptFormHost;
+}
+
+function openPromptBrowser(node) {
+  const ui = node.__illGallery;
+  if (ui && !ui.promptBrowserOpen) toggleCompactPromptBrowser(node);
+}
+
+function openNewPromptForm(node) {
+  const ui = node.__illGallery;
+  const host = ensurePromptFormHost(node);
+  if (!host) return;
+  openPromptBrowser(node);
+  const done = () => { host.replaceChildren(); return loadCompactPromptLibrary(node, true); };
+  const form = document.createElement("div");
+  form.className = "ill-prompt-edit-form";
+  const name = document.createElement("input");
+  name.type = "text";
+  name.placeholder = "Name";
+  const text = document.createElement("textarea");
+  text.placeholder = "Prompt text";
+  const tags = document.createElement("input");
+  tags.type = "text";
+  tags.placeholder = "Tags, separated by commas";
+  const row = document.createElement("div");
+  row.className = "ill-row-save";
+  const save = actionButton("Save", async () => {
+    if (!name.value.trim() || !text.value.trim()) {
+      ui.promptStatus.textContent = "Name and text are required";
+      return;
+    }
+    await window.__illPromptStackAPI?.postAction?.({
+      action: "add_prompt",
+      name: name.value.trim(),
+      text: text.value.trim(),
+      group: "",
+      tags: tags.value.split(",").map((t) => t.trim()).filter(Boolean),
+    });
+    await done();
+  });
+  const cancel = actionButton("Cancel", () => host.replaceChildren());
+  row.append(save, cancel);
+  form.append(name, text, tags, row);
+  host.replaceChildren(form);
+  try { name.focus(); } catch { /* focus is best-effort */ }
+}
+
+function openNewGroupForm(node) {
+  const ui = node.__illGallery;
+  const host = ensurePromptFormHost(node);
+  if (!host) return;
+  openPromptBrowser(node);
+  const done = () => { host.replaceChildren(); return loadCompactPromptLibrary(node, true); };
+  const form = document.createElement("div");
+  form.className = "ill-prompt-edit-form";
+  const name = document.createElement("input");
+  name.type = "text";
+  name.placeholder = "Group name";
+  const row = document.createElement("div");
+  row.className = "ill-row-save";
+  const save = actionButton("Save", async () => {
+    if (!name.value.trim()) {
+      ui.promptStatus.textContent = "Group name is required";
+      return;
+    }
+    await window.__illPromptStackAPI?.postAction?.({ action: "add_group", name: name.value.trim(), parent: "" });
+    await done();
+  });
+  const cancel = actionButton("Cancel", () => host.replaceChildren());
+  row.append(save, cancel);
+  form.append(name, row);
+  host.replaceChildren(form);
+  try { name.focus(); } catch { /* focus is best-effort */ }
 }
 
 function toggleCompactPromptBrowser(node) {
@@ -1805,19 +1905,8 @@ function attachGallery(node) {
   const promptStatus = document.createElement("div");
   promptStatus.className = "ill-launcher-prompt-status";
   const promptRefresh = actionButton("Refresh", () => void loadCompactPromptLibrary(node, true));
-  const promptNew = actionButton("New prompt", async () => {
-    const name = window.prompt("Saved prompt name");
-    if (name == null || !name.trim()) return;
-    const text = window.prompt("Prompt text", "") ?? "";
-    await window.__illPromptStackAPI?.postAction?.({ action: "add_prompt", name: name.trim(), text, group: "", tags: [] });
-    await loadCompactPromptLibrary(node, true);
-  });
-  const promptNewGroup = actionButton("New group", async () => {
-    const name = window.prompt("Group name");
-    if (name == null || !name.trim()) return;
-    await window.__illPromptStackAPI?.postAction?.({ action: "add_group", name: name.trim(), parent: "" });
-    await loadCompactPromptLibrary(node, true);
-  });
+  const promptNew = actionButton("New prompt", () => openNewPromptForm(node));
+  const promptNewGroup = actionButton("New group", () => openNewGroupForm(node));
   promptBar.append(promptToggle, promptRefresh, promptNew, promptNewGroup, promptStatus);
   const promptPanel = document.createElement("div");
   promptPanel.className = "ill-launcher-prompt-panel";
