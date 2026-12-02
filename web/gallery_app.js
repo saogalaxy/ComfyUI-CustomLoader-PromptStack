@@ -1767,6 +1767,7 @@ class GalleryApp {
     downloadBox.append(
       button(`${downloadLabel}${file.sizeKB ? ` · ${sizeLabel(file.sizeKB)}` : ""}`, () => this.queueDownload(model, version, file, modelTypeIsLora(model)), "ng-primary"),
       button("Open on Civitai", () => window.open(civitaiModelUrl(model.id, version?.id), "_blank", "noopener"), "ng-button"),
+      button("View photos", () => { this.query = model.name || ""; this.persist(); this.setView("photos"); if (this.view === "photos") this.loadPhotos(true); }, "ng-button"),
     );
     wrap.appendChild(downloadBox);
     wrap.appendChild(this.buildDownloadLocation(model, version, file));
@@ -2828,14 +2829,12 @@ class GalleryApp {
     editor.append(newRow, tree);
     wrap.appendChild(editor);
 
-    const targetEl = el("div", "ng-note ng-dl-target", "");
-    wrap.appendChild(targetEl);
+    wrap.appendChild(editor);
     // Initial paint directly (wrap may not be attached yet, so the scoped
     // refresh helper would find nothing).
     const initial = this.dlResolved(model, file).full;
     previewText.textContent = initial;
     previewMain.title = initial;
-    targetEl.textContent = `→ ${initial}`;
     this.renderDownloadFolderTree(tree, model, file);
     return wrap;
   }
@@ -2843,10 +2842,8 @@ class GalleryApp {
   refreshDownloadPreview(model, file) {
     const scope = document.querySelector(".ng-detail-scroll");
     const text = scope?.querySelector(".ng-path-summary-text");
-    const target = scope?.querySelector(".ng-dl-target");
     const full = this.dlResolved(model, file).full;
     if (text) { text.textContent = full; text.parentElement.title = full; }
-    if (target) target.textContent = `→ ${full}`;
   }
 
   refreshDownloadLocation(model, version, file) {
