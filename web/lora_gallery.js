@@ -40,6 +40,14 @@ function ensureStyle() {
   style.id = "ill-lora-gallery-style";
   style.textContent = `
     .ill-gal-launcher { display:flex; flex-direction:column; gap:5px; width:100%; min-width:300px; box-sizing:border-box; padding:5px; color:#e4e8ee; font-size:12px; background:#1b1f26; border:1px solid #39414d; border-radius:8px; }
+    /* Narrow panels (e.g. app mode): the launcher gets .ill-narrow via
+       ResizeObserver (see syncNarrow) so 10+ LoRA rows stay usable. */
+    .ill-gal-launcher.ill-narrow .ill-launcher-row { grid-template-columns:16px 28px minmax(0,1fr) auto 24px; gap:4px; padding:4px; }
+    .ill-gal-launcher.ill-narrow .ill-launcher-thumb, .ill-gal-launcher.ill-narrow .ill-launcher-thumb-fallback { width:28px !important; height:34px !important; }
+    .ill-gal-launcher.ill-narrow .ill-launcher-strengths { grid-template-columns:minmax(0,1fr); gap:3px; }
+    .ill-gal-launcher.ill-narrow .ill-launcher-strength input[type="number"] { width:36px; }
+    .ill-gal-launcher.ill-narrow .ill-launcher-move { min-width:16px; padding:0 3px !important; }
+    .ill-gal-launcher.ill-narrow .ill-launcher-prompt-row { gap:3px; padding:4px; }
     .ill-gal-launcher-button { min-height:34px; font-weight:700; background:#2f6fdd !important; border-color:#2f6fdd !important; }
     .ill-gal-launcher-summary { color:#9aa2ad; font-size:11px; }
     .ill-gal-launcher-stack { display:flex; flex-direction:column; gap:4px; max-height:172px; overflow:auto; }
@@ -1551,6 +1559,18 @@ function fit(node) {
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];
   node.setSize([Math.max(node.size[0], 420), height + 40]);
+  syncNarrow(node);
+}
+
+// Narrow launcher panels (e.g. the app-mode side panel): toggle a class
+// instead of container queries so restyling is deterministic.
+function syncNarrow(node) {
+  try {
+    const ui = node?.__illGallery;
+    const root = ui?.nodeRoot;
+    if (!root || typeof root.clientWidth !== "number") return;
+    root.classList.toggle("ill-narrow", root.clientWidth < 480);
+  } catch { /* layout stays as-is */ }
 }
 
 async function loadCompactPromptLibrary(node, force = false) {
@@ -2010,6 +2030,7 @@ function attachGallery(node) {
 
   const ui = {
     root,
+    nodeRoot,
     hiddenHost,
     launcherSummary,
     launcherStack,
@@ -2082,6 +2103,14 @@ function attachGallery(node) {
   });
   renderStack(node);
   fit(node);
+  // Track launcher width so narrow panels (app mode) get compact rows.
+  try {
+    if (typeof ResizeObserver === "function" && !ui.narrowRO) {
+      ui.narrowRO = new ResizeObserver(() => syncNarrow(node));
+      ui.narrowRO.observe(nodeRoot);
+    }
+  } catch { /* compact rows simply stay off */ }
+  syncNarrow(node);
   loadCatalog(false)
     .then(() => renderGrid(node))
     .catch((err) => {
