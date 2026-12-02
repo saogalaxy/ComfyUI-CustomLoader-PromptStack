@@ -8,7 +8,7 @@ import comfy.utils
 import torch
 
 from .metadata import build_info_text, find_preview_path, read_sidecar_info, resolve_model_path
-from .prompts import join_prompt_stack
+from .prompts import SEPARATORS, join_prompt_stack
 
 
 def _load_preview_image(path: str | None):
@@ -225,6 +225,13 @@ class IllustriousCombinedStacker:
                         "tooltip": "Saved prompts selected in the combined gallery.",
                     },
                 ),
+                "merge_activation": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": "Prepend LoRA trigger words into the prompt output so no Concat node is needed.",
+                    },
+                ),
             }
         }
 
@@ -233,9 +240,12 @@ class IllustriousCombinedStacker:
     FUNCTION = "apply"
     CATEGORY = "illustrious"
 
-    def apply(self, model, clip, lora_stack="[]", prompt_separator="comma", prompt_stack="[]"):
+    def apply(self, model, clip, lora_stack="[]", prompt_separator="comma", prompt_stack="[]", merge_activation=False):
         model, clip, activation, info = IllustriousLoraGallery().load(model, clip, lora_stack)
         prompt = join_prompt_stack(prompt_stack, prompt_separator)
+        if merge_activation and activation:
+            sep = SEPARATORS.get(prompt_separator, ", ")
+            prompt = activation + (sep + prompt if prompt else "")
         return (model, clip, activation, info, prompt)
 
 
@@ -273,6 +283,13 @@ class IllustriousFullStacker:
                         "tooltip": "Saved prompts selected in the gallery.",
                     },
                 ),
+                "merge_activation": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": "Prepend LoRA trigger words into the prompt output so no Concat node is needed.",
+                    },
+                ),
             }
         }
 
@@ -281,7 +298,7 @@ class IllustriousFullStacker:
     FUNCTION = "apply"
     CATEGORY = "illustrious"
 
-    def apply(self, ckpt_name, lora_stack="[]", prompt_separator="comma", prompt_stack="[]"):
+    def apply(self, ckpt_name, lora_stack="[]", prompt_separator="comma", prompt_stack="[]", merge_activation=False):
         ckpt_path = folder_paths.get_full_path_or_raise("checkpoints", ckpt_name)
         out = comfy.sd.load_checkpoint_guess_config(
             ckpt_path,
@@ -292,6 +309,9 @@ class IllustriousFullStacker:
         model, clip, vae = out[0], out[1], out[2]
         model, clip, activation, info = IllustriousLoraGallery().load(model, clip, lora_stack)
         prompt = join_prompt_stack(prompt_stack, prompt_separator)
+        if merge_activation and activation:
+            sep = SEPARATORS.get(prompt_separator, ", ")
+            prompt = activation + (sep + prompt if prompt else "")
         return (model, clip, vae, activation, info, prompt)
 
 
