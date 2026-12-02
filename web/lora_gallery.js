@@ -1529,7 +1529,7 @@ function toggleLora(node, name) {
 }
 
 function fit(node) {
-  const base = node?.type === "IllustriousFullStacker" ? 500 : node.type === "IllustriousCombinedStacker" ? 460 : 265;
+  const base = node?.type === "IllustriousFullStacker" ? 600 : node.type === "IllustriousCombinedStacker" ? 460 : 265;
   const height = node.__illGallery?.promptBrowserOpen ? 610 : base;
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];

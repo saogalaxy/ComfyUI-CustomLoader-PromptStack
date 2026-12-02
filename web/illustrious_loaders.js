@@ -4,15 +4,24 @@ import { api } from "/scripts/api.js";
 const LOADER_NODES = new Set([
   "IllustriousLoraLoader",
   "IllustriousCheckpointLoader",
+  "IllustriousFullStacker",
 ]);
 
+function nodeKind(node) {
+  return node.comfyClass || node.type || "";
+}
+
 function kindForNode(comfyClass) {
-  return comfyClass === "IllustriousCheckpointLoader" ? "checkpoints" : "loras";
+  const cls = typeof comfyClass === "string" ? comfyClass : comfyClass?.comfyClass || comfyClass?.type;
+  return cls === "IllustriousFullStacker" ? "checkpoints"
+    : cls === "IllustriousCheckpointLoader" ? "checkpoints" : "loras";
 }
 
 function nameWidgetForNode(node) {
+  const cls = node.comfyClass || node.type;
   const want =
-    node.comfyClass === "IllustriousCheckpointLoader" ? "ckpt_name" : "lora_name";
+    cls === "IllustriousCheckpointLoader" ? "ckpt_name"
+    : cls === "IllustriousFullStacker" ? "ckpt_name" : "lora_name";
   return (node.widgets || []).find((w) => w.name === want);
 }
 
@@ -55,7 +64,9 @@ function ensurePanel(node) {
   const title = document.createElement("div");
   title.style.cssText = "font-weight:600;font-size:12px;color:#ddd;word-break:break-word;";
 
-  const isLora = node.comfyClass === "IllustriousLoraLoader";
+  const cls = node.comfyClass || node.type || "";
+  const isLora = cls === "IllustriousLoraLoader";
+  const isFull = cls === "IllustriousFullStacker";
   const activation = document.createElement(isLora ? "textarea" : "div");
   activation.style.cssText = [
     "font-size:11px",
@@ -134,12 +145,54 @@ function ensurePanel(node) {
   root.appendChild(saveRow);
   root.appendChild(desc);
 
+  // Full stacker: small preview card + collapsible info (compact by default).
+  let infoToggle = null;
+  let infoBox = null;
+  if (isFull) {
+    img.style.cssText = [
+      "width:72px",
+      "height:72px",
+      "min-width:72px",
+      "object-fit:cover",
+      "border-radius:6px",
+      "background:#111",
+      "display:none",
+    ].join(";");
+    const card = document.createElement("div");
+    card.style.cssText = "display:flex;gap:8px;align-items:center;width:100%;box-sizing:border-box;";
+    const nameCol = document.createElement("div");
+    nameCol.style.cssText = "display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;";
+    // Re-parent img + title into the compact card row.
+    card.appendChild(img);
+    nameCol.appendChild(title);
+    infoToggle = document.createElement("button");
+    infoToggle.type = "button";
+    infoToggle.textContent = "Show info";
+    infoToggle.style.cssText = "font-size:11px;padding:2px 8px;cursor:pointer;align-self:flex-start;";
+    nameCol.appendChild(infoToggle);
+    card.appendChild(nameCol);
+    root.prepend(card);
+    infoBox = document.createElement("div");
+    infoBox.style.cssText = "display:none;flex-direction:column;gap:6px;width:100%;box-sizing:border-box;";
+    infoBox.appendChild(activation);
+    infoBox.appendChild(desc);
+    root.appendChild(infoBox);
+    // activation/desc already appended above; move keeps single instance:
+    // remove the earlier direct appends by re-appending (DOM move).
+    infoToggle.addEventListener("click", () => {
+      const open = infoBox.style.display !== "none";
+      infoBox.style.display = open ? "none" : "flex";
+      infoToggle.textContent = open ? "Show info" : "Hide info";
+      node.setDirtyCanvas?.(true, true);
+    });
+  }
+
   // Prefer DOM widget so it lives inside the node body
   if (typeof node.addDOMWidget === "function") {
     node.addDOMWidget("ill_preview_panel", "ILL Preview", root, {
       serialize: false,
       hideOnZoom: false,
-      getMinHeight: () => 320,
+      getMinHeight: () => (isFull ? 110 : 320),
     });
   } else {
     // Fallback: attach under the node element if present
@@ -148,7 +201,8 @@ function ensurePanel(node) {
   }
 
   node.__illPanel = {
-    root, img, title, activation, desc, saveStatus, isLora, presetSelect, presetName,
+    root, img, title, activation, desc, saveStatus, isLora, isFull, presetSelect, presetName,
+    infoToggle, infoBox,
   };
   return node.__illPanel;
 }
@@ -260,7 +314,7 @@ async function refreshPanel(node) {
     return;
   }
 
-  const kind = kindForNode(node.comfyClass);
+  const kind = kindForNode(node);
   panel.title.textContent = "Loading info…";
   if (!panel.isLora) panel.activation.textContent = "";
   panel.desc.textContent = "";
@@ -326,7 +380,7 @@ function hookWidget(node) {
 app.registerExtension({
   name: "IllustriousLoaders.PreviewPanel",
   async nodeCreated(node) {
-    if (!LOADER_NODES.has(node.comfyClass)) return;
+    if (!LOADER_NODES.has(node.comfyClass || node.type)) return;
     // Defer until widgets exist
     setTimeout(() => {
       ensurePanel(node);
