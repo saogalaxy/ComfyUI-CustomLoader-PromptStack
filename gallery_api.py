@@ -1368,6 +1368,8 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
             if data:
                 raw_prompt = json.dumps(data)
                 break
+    seq = [0]
+
     def _collect(nodes: Any) -> None:
         if not isinstance(nodes, dict):
             return
@@ -1383,10 +1385,10 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
                     loras = json.loads(inputs.get("lora_stack")) if isinstance(inputs.get("lora_stack"), str) else inputs.get("lora_stack") or []
                 except (ValueError, TypeError):
                     loras = []
-                for entry in loras if isinstance(loras, list) else []:
+                for pos, entry in enumerate(loras if isinstance(loras, list) else []):
                     if not isinstance(entry, dict) or not entry.get("name"):
                         continue
-                    lora = {"type": "lora", "name": str(entry["name"]), "modelVersionId": "", "modelId": ""}
+                    lora = {"type": "lora", "name": str(entry["name"]), "modelVersionId": "", "modelId": "", "_stack_pos": pos}
                     try:
                         lora["weight"] = float(entry.get("strength_model", 1))
                     except (ValueError, TypeError):
@@ -1406,10 +1408,10 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
                     prompts = _parse_stack(inputs.get("prompt_stack", inputs.get("stack")))
                 except (ValueError, TypeError):
                     prompts = []
-                for entry in prompts if isinstance(prompts, list) else []:
+                for pos, entry in enumerate(prompts if isinstance(prompts, list) else []):
                     if not isinstance(entry, dict) or not (entry.get("name") or entry.get("text")):
                         continue
-                    prompt_entry = {"type": "prompt", "name": str(entry.get("name") or "prompt"), "text": str(entry.get("text") or ""), "modelVersionId": "", "modelId": ""}
+                    prompt_entry = {"type": "prompt", "name": str(entry.get("name") or "prompt"), "text": str(entry.get("text") or ""), "modelVersionId": "", "modelId": "", "_stack_pos": pos}
                     if not any(r.get("name") == prompt_entry["name"] and r.get("type") == "prompt" and r.get("text") == prompt_entry["text"] for r in resources):
                         resources.append(prompt_entry)
                 continue
@@ -1426,7 +1428,8 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
             elif "vae" in ct:
                 kind = "vae"; name = inputs.get("vae_name") or inputs.get("name")
             if name:
-                entry = {"type": kind or class_type or "model", "name": str(name), "modelVersionId": "", "modelId": ""}
+                entry = {"type": kind or class_type or "model", "name": str(name), "modelVersionId": "", "modelId": "", "_order": seq[0]}
+                seq[0] += 1
                 for key, val in inputs.items():
                     if "strength" in key and isinstance(val, (int, float)):
                         entry["weight"] = val
@@ -1447,6 +1450,23 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
                     mapped[str(n.get("id") or len(mapped))] = {"class_type": n.get("type"), "inputs": {}}
             _collect(mapped)
         _collect(data)
+    # Generation order: checkpoint/unet first, then LoRAs in stack order,
+    # then clip/vae, then prompts in stack order, then anything else.
+    def _type_rank(item: dict[str, Any]) -> int:
+        t = str(item.get("type") or "").lower()
+        if t in {"checkpoint", "unet"}:
+            return 0
+        if t == "lora":
+            return 1
+        if t in {"clip", "vae"}:
+            return 2
+        if t == "prompt":
+            return 3
+        return 4
+    resources.sort(key=lambda item: (_type_rank(item), item.get("_stack_pos", item.get("_order", 0))))
+    for item in resources:
+        item.pop("_stack_pos", None)
+        item.pop("_order", None)
     return resources[:24]
 
 
