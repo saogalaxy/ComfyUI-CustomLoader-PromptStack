@@ -1240,21 +1240,63 @@ def _asset_embedded_texts(path: str) -> tuple[str, str]:
             data = json.loads(raw)
             nodes = data if isinstance(data, dict) else {}
 
-            def node_text(node_id: Any) -> str:
-                node = nodes.get(str(node_id)) if isinstance(nodes, dict) else None
-                if not isinstance(node, dict):
-                    return ""
-                inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
-                for key in ("text", "prompt", "value", "string", "positive"):
-                    value = inputs.get(key)
-                    if isinstance(value, str) and value.strip():
-                        return value.strip()[:2000]
-                return ""
-
+            # Links can chain (CLIPTextEncode -> PreviewAny -> StringConcatenate
+            # -> Prompt Stacker outputs), so resolve recursively with a cap.
             def link_target(value: Any) -> str:
                 if isinstance(value, (list, tuple)) and value and str(value[0]).strip():
                     return str(value[0])
-                return str(value or "").strip()
+                return ""
+
+            def resolve_value(value: Any, seen: frozenset, depth: int) -> str:
+                if isinstance(value, str):
+                    return value.strip()[:4000]
+                target = link_target(value)
+                if target:
+                    idx = value[1] if isinstance(value, (list, tuple)) and len(value) > 1 else 0
+                    return resolve_node(target, idx, seen, depth + 1)
+                return ""
+
+            def stack_texts(stack_raw: Any, separator: str) -> str:
+                try:
+                    entries = json.loads(stack_raw) if isinstance(stack_raw, str) else stack_raw
+                except (ValueError, TypeError):
+                    return ""
+                if not isinstance(entries, list):
+                    return ""
+                sep = "\n" if separator == "newline" else " " if separator == "space" else ", "
+                return sep.join(str(e.get("text") or "").strip() for e in entries if isinstance(e, dict) and e.get("on", True) and str(e.get("text") or "").strip())[:4000]
+
+            def resolve_node(node_id: Any, out_idx: Any, seen: frozenset, depth: int) -> str:
+                if depth > 8 or (str(node_id), str(out_idx)) in seen:
+                    return ""
+                node = nodes.get(str(node_id)) if isinstance(nodes, dict) else None
+                if not isinstance(node, dict):
+                    return ""
+                seen = seen | {(str(node_id), str(out_idx))}
+                ct = str(node.get("class_type") or "").lower().replace("_", "")
+                inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+                if "cliptextencode" in ct:
+                    for key in ("text", "prompt", "value", "string", "positive"):
+                        if key in inputs:
+                            return resolve_value(inputs.get(key), seen, depth)
+                    return ""
+                if "previewany" in ct:
+                    return resolve_value(inputs.get("source"), seen, depth)
+                if "stringconcatenate" in ct:
+                    delim = str(inputs.get("delimiter") or "")
+                    parts = [resolve_value(inputs.get("string_a"), seen, depth), resolve_value(inputs.get("string_b"), seen, depth)]
+                    return delim.join([p for p in parts if p])[:4000]
+                if "illustriouspromptstacker" in ct:
+                    return stack_texts(inputs.get("stack"), str(inputs.get("separator") or "comma"))
+                if "illustriouscombinedstacker" in ct:
+                    try:
+                        idx = int(out_idx)
+                    except (ValueError, TypeError):
+                        idx = -1
+                    if idx == 4:
+                        return stack_texts(inputs.get("prompt_stack"), str(inputs.get("prompt_separator") or "comma"))
+                    return ""
+                return ""
 
             for node in (nodes.values() if isinstance(nodes, dict) else []):
                 if not isinstance(node, dict):
@@ -1262,10 +1304,10 @@ def _asset_embedded_texts(path: str) -> tuple[str, str]:
                 if "ksampler" not in str(node.get("class_type") or "").lower().replace("_", ""):
                     continue
                 inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
-                positive = node_text(link_target(inputs.get("positive")))
-                negative = node_text(link_target(inputs.get("negative")))
+                positive = resolve_value(inputs.get("positive"), frozenset(), 0)
+                negative = resolve_value(inputs.get("negative"), frozenset(), 0)
                 if positive or negative:
-                    return positive, negative
+                    return positive[:2000], negative[:2000]
             # fallback: first CLIPTextEncode-ish text field (old behavior)
             texts: list[str] = []
             _PROMPT_KEYS = ("text", "prompt", "value", "string", "positive")
