@@ -12,8 +12,13 @@ function hideWidget(widget) {
   widget.computeSize = () => [0, -4];
 }
 
+function isCombinedLike(nodeOrType) {
+  const type = typeof nodeOrType === "string" ? nodeOrType : nodeOrType?.type;
+  return ["IllustriousCombinedStacker", "IllustriousFullStacker"].includes(type);
+}
+
 function stackWidget(node) {
-  const widgetName = node?.type === "IllustriousCombinedStacker" ? "prompt_stack" : "stack";
+  const widgetName = isCombinedLike(node) ? "prompt_stack" : "stack";
   return (node.widgets || []).find((widget) => widget.name === widgetName);
 }
 
@@ -327,7 +332,7 @@ function pushStackEntry(node, entry) {
     renderStack(node);
     paintSelection(node);
   }
-  if (node.type === "IllustriousCombinedStacker") {
+  if (isCombinedLike(node)) {
     window.__illGalleryAPI?.refreshPromptStack?.(node);
   }
   return true;

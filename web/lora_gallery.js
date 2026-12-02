@@ -13,18 +13,24 @@ function hideWidget(widget) {
   widget.computeSize = () => [0, -4];
 }
 
+const COMBINED_LIKE = ["IllustriousCombinedStacker", "IllustriousFullStacker"];
+function isCombinedLike(nodeOrType) {
+  const type = typeof nodeOrType === "string" ? nodeOrType : nodeOrType?.type;
+  return COMBINED_LIKE.includes(type);
+}
+
 function stackWidget(node) {
-  const name = node?.type === "IllustriousCombinedStacker" ? "lora_stack" : "stack";
+  const name = isCombinedLike(node) ? "lora_stack" : "stack";
   return (node.widgets || []).find((w) => w.name === name);
 }
 
 function promptStackWidget(node) {
-  if (node?.type !== "IllustriousCombinedStacker") return null;
+  if (!isCombinedLike(node)) return null;
   return (node.widgets || []).find((w) => w.name === "prompt_stack");
 }
 
 function promptSeparatorWidget(node) {
-  if (node?.type !== "IllustriousCombinedStacker") return null;
+  if (!isCombinedLike(node)) return null;
   return (node.widgets || []).find((w) => w.name === "prompt_separator");
 }
 
@@ -1523,7 +1529,8 @@ function toggleLora(node, name) {
 }
 
 function fit(node) {
-  const height = node.__illGallery?.promptBrowserOpen ? 610 : node.type === "IllustriousCombinedStacker" ? 460 : 265;
+  const base = node?.type === "IllustriousFullStacker" ? 500 : node.type === "IllustriousCombinedStacker" ? 460 : 265;
+  const height = node.__illGallery?.promptBrowserOpen ? 610 : base;
   const dom = (node.widgets || []).find((widget) => widget.name === "ill_lora_gallery");
   if (dom) dom.computeSize = () => [node.size[0], height];
   node.setSize([Math.max(node.size[0], 420), height + 40]);
@@ -1580,7 +1587,7 @@ function renderCompactPromptTree(node) {
     button.addEventListener("click", () => {
       const stacker = ui.combined
         ? node
-        : (app.graph?._nodes || []).find((item) => item?.type === "IllustriousPromptStacker" || item?.type === "IllustriousCombinedStacker");
+        : (app.graph?._nodes || []).find((item) => item?.type === "IllustriousPromptStacker" || isCombinedLike(item));
       const push = window.__illPromptStackAPI?.pushStackEntry;
       if (!stacker || typeof push !== "function") {
         ui.promptStatus.textContent = "Add an Illustrious Prompt Stacker or Combined Stack Builder node first";
@@ -1779,7 +1786,7 @@ function attachGallery(node) {
   launcherStack.className = "ill-gal-launcher-stack";
   const launcherPromptStack = document.createElement("div");
   launcherPromptStack.className = "ill-launcher-prompt-stack";
-  launcherPromptStack.hidden = node.type !== "IllustriousCombinedStacker";
+  launcherPromptStack.hidden = !isCombinedLike(node);
   const promptBar = document.createElement("div");
   promptBar.className = "ill-launcher-prompt-bar";
   const promptToggle = actionButton("Prompt Builder", () => toggleCompactPromptBrowser(node));
@@ -1818,7 +1825,7 @@ function attachGallery(node) {
   root.className = "ill-gal";
   root.__illNode = node;
   root.addEventListener("pointerdown", (event) => event.stopPropagation());
-  const combined = node.type === "IllustriousCombinedStacker";
+  const combined = isCombinedLike(node);
   if (combined) {
     hideWidget(promptStackWidget(node));
     hideWidget(promptSeparatorWidget(node));
@@ -1978,7 +1985,7 @@ function attachGallery(node) {
 app.registerExtension({
   name: "IllustriousLoaders.LoraGallery",
   async beforeRegisterNodeDef(nodeType, nodeData) {
-    if (!["IllustriousLoraGallery", "IllustriousCombinedStacker"].includes(nodeData.name)) return;
+    if (!["IllustriousLoraGallery", "IllustriousCombinedStacker", "IllustriousFullStacker"].includes(nodeData.name)) return;
     const onCreated = nodeType.prototype.onNodeCreated;
     const onConfigured = nodeType.prototype.onConfigure;
     nodeType.prototype.onNodeCreated = function () {
@@ -1990,9 +1997,9 @@ app.registerExtension({
       const result = onConfigured?.apply(this, arguments);
       if (this.__illGallery) {
         readStack(this);
-        if (this.type === "IllustriousCombinedStacker") readCombinedPromptStack(this);
+        if (isCombinedLike(this)) readCombinedPromptStack(this);
         renderStack(this);
-        if (this.type === "IllustriousCombinedStacker") renderLauncherPromptStack(this);
+        if (isCombinedLike(this)) renderLauncherPromptStack(this);
         paintSelection(this);
       }
       return result;
@@ -2002,7 +2009,7 @@ app.registerExtension({
 
 window.__illGalleryAPI = Object.assign(window.__illGalleryAPI || {}, {
   refreshPromptStack(node) {
-    if (!node?.__illGallery || node.type !== "IllustriousCombinedStacker") return false;
+    if (!node?.__illGallery || !isCombinedLike(node)) return false;
     readCombinedPromptStack(node);
     renderLauncherPromptStack(node);
     return true;

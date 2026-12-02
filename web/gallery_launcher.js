@@ -82,7 +82,7 @@ function settingOn(id) {
 
 function hasGalleryNodeOnCanvas() {
   return (app?.graph?._nodes || []).some((node) =>
-    node?.type === "IllustriousLoraGallery" || node?.type === "IllustriousCombinedStacker");
+    node?.type === "IllustriousLoraGallery" || node?.type === "IllustriousCombinedStacker" || node?.type === "IllustriousFullStacker");
 }
 
 function syncFabs() {

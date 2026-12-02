@@ -2519,7 +2519,7 @@ class GalleryApp {
   useAssetPrompt(asset) {
     const api = window.__illPromptStackAPI;
     if (typeof api?.pushStackEntry === "function") {
-      const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousPromptStacker" || n?.type === "IllustriousCombinedStacker");
+      const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousPromptStacker" || n?.type === "IllustriousCombinedStacker" || n?.type === "IllustriousFullStacker");
       if (target) { api.pushStackEntry(target, { id: `asset-${asset.relative_path}`, name: asset.name, text: asset.prompt, on: true }); this.setStatus("Prompt added to stack"); return; }
     }
     navigator.clipboard?.writeText(asset.prompt).catch(() => {});
@@ -2537,7 +2537,7 @@ class GalleryApp {
     const type = String(resource.type || "").toLowerCase();
     const name = resource.name || "";
     // find a canvas stacker to target
-    const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousLoraGallery" || n?.type === "IllustriousCombinedStacker");
+    const target = (window.app?.graph?._nodes || []).find((n) => n?.type === "IllustriousLoraGallery" || n?.type === "IllustriousCombinedStacker" || n?.type === "IllustriousFullStacker");
     if (!target) { this.setStatus("Add an Illustrious LoRA Gallery / Combined node first", true); return; }
     // LoRA/checkpoint/unet models -> LoRA/model stack (match local install)
     const local = this.findLocalResource(resource);
@@ -2736,7 +2736,7 @@ class GalleryApp {
         const widget = api?.stackWidget?.(target);
         if (widget) widget.value = JSON.stringify(stack);
         target.setDirtyCanvas?.(true, true);
-        if (target.type === "IllustriousCombinedStacker") window.__illGalleryAPI?.refreshPromptStack?.(target);
+        if (["IllustriousCombinedStacker", "IllustriousFullStacker"].includes(target.type)) window.__illGalleryAPI?.refreshPromptStack?.(target);
       } catch { /* keep the entry; canvas syncs on next interaction */ }
     };
     stack.forEach((item, index) => {
@@ -2851,7 +2851,7 @@ class GalleryApp {
         const target = this.promptTargetNode();
         if (!target || typeof api?.pushStackEntry !== "function") { this.setStatus("Add a Prompt Stacker or Combined node first", true); return; }
         const ok = api.pushStackEntry(target, { id: prompt.id, name: prompt.name, text: prompt.text, on: true });
-        if (target.type === "IllustriousCombinedStacker") window.__illGalleryAPI?.refreshPromptStack?.(target);
+        if (["IllustriousCombinedStacker", "IllustriousFullStacker"].includes(target.type)) window.__illGalleryAPI?.refreshPromptStack?.(target);
         this.setStatus(ok ? `Added “${prompt.name}” to the prompt stack` : "Could not add that prompt", !ok);
         this.renderDetail();
       });
@@ -3522,8 +3522,8 @@ class GalleryApp {
   // ---------------------------------------------------------------- actions
 
   stackNode() {
-    if (["IllustriousLoraGallery", "IllustriousCombinedStacker"].includes(this.node?.type)) return this.node;
-    const found = (app.graph?._nodes || []).find((node) => node?.type === "IllustriousLoraGallery" || node?.type === "IllustriousCombinedStacker");
+    if (["IllustriousLoraGallery", "IllustriousCombinedStacker", "IllustriousFullStacker"].includes(this.node?.type)) return this.node;
+    const found = (app.graph?._nodes || []).find((node) => ["IllustriousLoraGallery", "IllustriousCombinedStacker", "IllustriousFullStacker"].includes(node?.type));
     return found || this.node;
   }
 
@@ -4089,9 +4089,9 @@ class GalleryApp {
   }
 
   promptTargetNode() {
-    if (this.node?.type === "IllustriousCombinedStacker") return this.node;
+    if (["IllustriousCombinedStacker", "IllustriousFullStacker"].includes(this.node?.type)) return this.node;
     const nodes = app.graph?._nodes || [];
-    const combined = nodes.find((node) => node?.type === "IllustriousCombinedStacker");
+    const combined = nodes.find((node) => ["IllustriousCombinedStacker", "IllustriousFullStacker"].includes(node?.type));
     if (combined) return combined;
     const stacker = nodes.find((node) => node?.type === "IllustriousPromptStacker");
     if (stacker) return stacker;

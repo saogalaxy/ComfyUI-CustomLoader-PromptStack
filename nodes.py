@@ -239,6 +239,62 @@ class IllustriousCombinedStacker:
         return (model, clip, activation, info, prompt)
 
 
+class IllustriousFullStacker:
+    """Checkpoint + live LoRA stack + saved prompt stack in one node."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        try:
+            checkpoints = sorted(folder_paths.get_filename_list("checkpoints"))
+        except Exception:
+            checkpoints = []
+        if not checkpoints:
+            # ComfyUI combos cannot be empty; the loader raises a clear error.
+            checkpoints = [""]
+        return {
+            "required": {
+                "ckpt_name": (checkpoints,),
+                "lora_stack": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "[]",
+                        "dynamicPrompts": False,
+                        "tooltip": "LoRAs selected in the gallery.",
+                    },
+                ),
+                "prompt_separator": (["comma", "newline", "space"],),
+                "prompt_stack": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "[]",
+                        "dynamicPrompts": False,
+                        "tooltip": "Saved prompts selected in the gallery.",
+                    },
+                ),
+            }
+        }
+
+    RETURN_TYPES = ("MODEL", "CLIP", "VAE", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("model", "clip", "vae", "activation", "info", "prompt")
+    FUNCTION = "apply"
+    CATEGORY = "illustrious"
+
+    def apply(self, ckpt_name, lora_stack="[]", prompt_separator="comma", prompt_stack="[]"):
+        ckpt_path = folder_paths.get_full_path_or_raise("checkpoints", ckpt_name)
+        out = comfy.sd.load_checkpoint_guess_config(
+            ckpt_path,
+            output_vae=True,
+            output_clip=True,
+            embedding_directory=folder_paths.get_folder_paths("embeddings"),
+        )
+        model, clip, vae = out[0], out[1], out[2]
+        model, clip, activation, info = IllustriousLoraGallery().load(model, clip, lora_stack)
+        prompt = join_prompt_stack(prompt_stack, prompt_separator)
+        return (model, clip, vae, activation, info, prompt)
+
+
 class IllustriousPromptStacker:
     """Stack saved text prompts from a group tree into one prompt string."""
 
@@ -304,6 +360,7 @@ NODE_CLASS_MAPPINGS = {
     "IllustriousLoraLoader": IllustriousLoraLoader,
     "IllustriousLoraGallery": IllustriousLoraGallery,
     "IllustriousCombinedStacker": IllustriousCombinedStacker,
+    "IllustriousFullStacker": IllustriousFullStacker,
     "IllustriousPromptStacker": IllustriousPromptStacker,
     "IllustriousModelInfo": IllustriousModelInfo,
 }
@@ -313,6 +370,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "IllustriousLoraLoader": "Illustrious LoRA Loader (preview + info)",
     "IllustriousLoraGallery": "Illustrious LoRA Gallery",
     "IllustriousCombinedStacker": "Illustrious Combined Stack Builder",
+    "IllustriousFullStacker": "Illustrious Full Stack Builder (Checkpoint + LoRA + Prompt)",
     "IllustriousPromptStacker": "Illustrious Prompt Stacker",
     "IllustriousModelInfo": "Illustrious Model Info",
 }
