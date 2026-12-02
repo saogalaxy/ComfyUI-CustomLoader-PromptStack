@@ -1431,15 +1431,20 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
             kind = None
             name = None
             if "lora" in ct or "lycoris" in ct or "locon" in ct:
-                kind = "lora"; name = inputs.get("lora_name") or inputs.get("lora") or inputs.get("name")
+                kind = "lora"
+                name = inputs.get("lora_name") or inputs.get("lora") or inputs.get("name")
             elif "checkpoint" in ct or "ckpt" in ct:
-                kind = "checkpoint"; name = inputs.get("ckpt_name") or inputs.get("checkpoint") or inputs.get("model_name")
+                kind = "checkpoint"
+                name = inputs.get("ckpt_name") or inputs.get("checkpoint") or inputs.get("model_name")
             elif "unet" in ct or "diffusion" in ct:
-                kind = "unet"; name = inputs.get("unet_name") or inputs.get("model_name") or inputs.get("name")
+                kind = "unet"
+                name = inputs.get("unet_name") or inputs.get("model_name") or inputs.get("name")
             elif "cliploader" in ct.replace("_", "") or ct == "cliploader":
-                kind = "clip"; name = inputs.get("clip_name") or inputs.get("name")
+                kind = "clip"
+                name = inputs.get("clip_name") or inputs.get("name")
             elif "vae" in ct:
-                kind = "vae"; name = inputs.get("vae_name") or inputs.get("name")
+                kind = "vae"
+                name = inputs.get("vae_name") or inputs.get("name")
             if name:
                 entry = {"type": kind or class_type or "model", "name": str(name), "modelVersionId": "", "modelId": "", "_order": seq[0]}
                 seq[0] += 1
