@@ -1997,19 +1997,13 @@ class GalleryApp {
     // Mini LoRA stack directly under the photo actions.
     wrap.appendChild(this.renderStackPanel());
     wrap.appendChild(this.renderMiniPromptStack());
-    // Reference details below the interactive sections.
-    // Civitai match status (fork parity)
+    // Reference details below the interactive sections (match ids + tags +
+    // description only — file facts already shown up top, no duplicates).
     const match = el("div", `ng-match ${item.model_id || item.version_id ? "is-matched" : "is-unmatched"}`,
       item.model_id || item.version_id
         ? `Civitai match: ${[item.model_id && `model ${item.model_id}`, item.version_id && `version ${item.version_id}`].filter(Boolean).join(" · ")}`
         : "No Civitai match");
     wrap.appendChild(match);
-    // File information (fork parity)
-    const fileInfo = el("div", "ng-facts ng-file-info");
-    for (const text of [kind, item.name, item.folder || "model root", item.base_model, item.creator, sizeLabel((item.size || 0) / 1024)].filter(Boolean)) {
-      fileInfo.appendChild(el("span", "ng-fact", String(text)));
-    }
-    wrap.appendChild(fileInfo);
     if (Array.isArray(item.tags) && item.tags.length) {
       const tags = el("div", "ng-tags");
       for (const tag of item.tags.slice(0, 16)) tags.appendChild(el("span", "ng-tag", tag));
@@ -4091,8 +4085,8 @@ function ensureStyle() {
     .ng-resource span { font-size:10px; color:#d5deeb; overflow-wrap:anywhere; }
     .ng-resource small { color:#95a1af; font-size:9px; }
     .ng-stack-panel { margin:0 15px 14px; border:1px solid #343d49; border-radius:8px; overflow:hidden; }
-    .ng-stack-head { padding:9px 11px; border-bottom:1px solid #343d49; background:#202630; font-size:11px; font-weight:700; }
-    button.ng-stack-head { display:flex; justify-content:space-between; align-items:center; width:100%; cursor:pointer; font:inherit; color:inherit; text-align:left; border:0; border-bottom:1px solid #343d49; border-radius:0; }
+    .ng-stack-head { padding:8px 11px; border-bottom:1px solid #343d49; background:#202630; font-size:10px; font-weight:700; }
+    button.ng-stack-head { display:flex; justify-content:space-between; align-items:center; width:100%; cursor:pointer; font-size:10px; font-weight:700; color:inherit; text-align:left; border:0; border-bottom:1px solid #343d49; border-radius:0; padding:8px 11px; background:#202630; }
     button.ng-stack-head:hover { background:#273041; }
     .ng-stack-caret { color:#8aa0b8; font-size:10px; }
     .ng-stack-body[hidden] { display:none; }
