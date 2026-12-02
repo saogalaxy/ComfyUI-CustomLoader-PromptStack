@@ -2226,8 +2226,9 @@ class GalleryApp {
       this.setStatus(added ? `Added ${name} to stack` : dup ? `${name} is already in the stack` : `Could not add ${name}`, false);
       return;
     }
-    // prompt-like resources -> prompt stacker (combined) 
-    window.__illPromptStackAPI?.pushStackEntry?.(target, { id: `asset-res-${name}`, name, text: name, on: true });
+    // prompt resources -> prompt stacker (combined)
+    const text = String(resource.text || name || "");
+    window.__illPromptStackAPI?.pushStackEntry?.(target, { id: `asset-res-${name}-${text.slice(0, 24)}`, name, text, on: true });
     this.setStatus(`Added ${name}`);
   }
 

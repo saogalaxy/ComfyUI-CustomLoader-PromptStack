@@ -1377,6 +1377,42 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
             class_type = str(node.get("class_type") or node.get("type") or "")
             inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
             ct = class_type.lower()
+            # Illustrious stacker nodes keep LoRAs/prompts in JSON-string inputs.
+            if "combinedstacker" in ct.replace("_", "") or "promptstacker" in ct.replace("_", ""):
+                try:
+                    loras = json.loads(inputs.get("lora_stack")) if isinstance(inputs.get("lora_stack"), str) else inputs.get("lora_stack") or []
+                except (ValueError, TypeError):
+                    loras = []
+                for entry in loras if isinstance(loras, list) else []:
+                    if not isinstance(entry, dict) or not entry.get("name"):
+                        continue
+                    lora = {"type": "lora", "name": str(entry["name"]), "modelVersionId": "", "modelId": ""}
+                    try:
+                        lora["weight"] = float(entry.get("strength_model", 1))
+                    except (ValueError, TypeError):
+                        pass
+                    if str(entry.get("trigger") or "").strip():
+                        lora["trigger"] = str(entry["trigger"])
+                    if not any(r.get("name") == lora["name"] and r.get("type") == "lora" for r in resources):
+                        resources.append(lora)
+                def _parse_stack(value: Any) -> list:
+                    if isinstance(value, str):
+                        try:
+                            value = json.loads(value)
+                        except (ValueError, TypeError):
+                            return []
+                    return value if isinstance(value, list) else []
+                try:
+                    prompts = _parse_stack(inputs.get("prompt_stack", inputs.get("stack")))
+                except (ValueError, TypeError):
+                    prompts = []
+                for entry in prompts if isinstance(prompts, list) else []:
+                    if not isinstance(entry, dict) or not (entry.get("name") or entry.get("text")):
+                        continue
+                    prompt_entry = {"type": "prompt", "name": str(entry.get("name") or "prompt"), "text": str(entry.get("text") or ""), "modelVersionId": "", "modelId": ""}
+                    if not any(r.get("name") == prompt_entry["name"] and r.get("type") == "prompt" and r.get("text") == prompt_entry["text"] for r in resources):
+                        resources.append(prompt_entry)
+                continue
             kind = None
             name = None
             if "lora" in ct or "lycoris" in ct or "locon" in ct:
