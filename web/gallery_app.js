@@ -1712,17 +1712,7 @@ class GalleryApp {
     for (const text of [...new Set(factsText)]) facts.appendChild(el("span", "ng-fact", text));
     wrap.appendChild(facts);
 
-    if (Array.isArray(model.tags) && model.tags.length) {
-      const tags = el("div", "ng-tags");
-      for (const tag of model.tags.slice(0, 16)) {
-        const chip = el("button", "ng-tag ng-tag-click", tag);
-        chip.type = "button";
-        chip.title = `Filter by tag: ${tag}`;
-        chip.addEventListener("click", () => { this.tag = tag; this.persist(); this.renderChips(); this.setView("discover"); if (this.view === "discover") this.loadDiscover(true); });
-        tags.appendChild(chip);
-      }
-      wrap.appendChild(tags);
-    }
+    // NOTE: model tags are hidden on the Discover detail page (user preference).
 
     if (this.modelIsEarlyAccess(model) && !this.modelInstalled(model)) {
       const locked = el("div", "ng-locked");
@@ -1769,40 +1759,12 @@ class GalleryApp {
     downloadBox.append(
       button(`${downloadLabel}${file.sizeKB ? ` · ${sizeLabel(file.sizeKB)}` : ""}`, () => this.queueDownload(model, version, file, modelTypeIsLora(model)), "ng-primary"),
       button("Open on Civitai", () => window.open(civitaiModelUrl(model.id, version?.id), "_blank", "noopener"), "ng-button"),
-      ...(fileDownloadUrl(file, version, model) ? [button("Open download source", () => window.open(fileDownloadUrl(file, version, model), "_blank", "noopener"), "ng-button")] : []),
-      button("View photos", () => { this.query = model.name || ""; this.persist(); this.setView("photos"); if (this.view === "photos") this.loadPhotos(true); }, "ng-button"),
     );
     wrap.appendChild(downloadBox);
     wrap.appendChild(this.buildDownloadLocation(model));
 
-    if (Array.isArray(version.trainedWords) && version.trainedWords.length) {
-      const triggers = el("div", "ng-trigger-block");
-      const head = el("div", "ng-trigger-head");
-      head.appendChild(el("h3", "", "Trigger words"));
-      if (version.trainedWords.length > 1) {
-        const copyAll = button(`Copy all (${version.trainedWords.length})`, () => {
-          navigator.clipboard?.writeText(version.trainedWords.join(", ")).catch(() => {});
-          copyAll.classList.add("copied");
-          window.setTimeout(() => copyAll.classList.remove("copied"), 900);
-        }, "ng-mini");
-        head.appendChild(copyAll);
-      }
-      triggers.appendChild(head);
-      const tagWrap = el("div", "ng-tags");
-      for (const word of version.trainedWords.slice(0, 24)) {
-        const chip = el("button", "ng-tag ng-trigger", word);
-        chip.type = "button";
-        chip.title = "Copy trigger word";
-        chip.addEventListener("click", () => {
-          navigator.clipboard?.writeText(word).catch(() => {});
-          chip.classList.add("copied");
-          window.setTimeout(() => chip.classList.remove("copied"), 900);
-        });
-        tagWrap.appendChild(chip);
-      }
-      triggers.appendChild(tagWrap);
-      wrap.appendChild(triggers);
-    }
+    // NOTE: trigger words are hidden on the Discover detail page (user preference).
+    // They remain editable in Local detail + the canvas LoRA stack editor.
 
     if (modelTypeIsLora(model)) wrap.appendChild(this.renderStackPanel());
     else wrap.appendChild(this.renderStackPanel(true));
@@ -2726,6 +2688,9 @@ class GalleryApp {
     for (const r of known) if (![...rootSelect.options].some((o) => o.value === r)) rootSelect.appendChild(new Option(r, r));
     rootSelect.value = this.downloadRoot || "";
     rootSelect.addEventListener("change", () => { this.downloadRoot = rootSelect.value; });
+    // Root override is hidden for now (user preference): the tree picks the
+    // subfolder under the default root, which is already the top level.
+    rootSelect.hidden = true;
     const sub = el("input", "ng-input ng-mini-input");
     sub.type = "text";
     sub.placeholder = "subfolder (optional), e.g. myloras";
@@ -2846,10 +2811,13 @@ class GalleryApp {
     const mkSelect = (path, label, active) => {
       const b = el("button", `ng-dl-folder${active ? " active" : ""}`, label);
       b.type = "button";
-      b.title = path || "(root)";
+      b.title = path || "model root";
       b.addEventListener("click", () => {
-        this.downloadSubfolder = path;
-        if (subInput) subInput.value = path;
+        // Clicking the active folder again goes back to the root: the tree
+        // itself is top-level, so no separate "(root)" row is needed.
+        const next = current === path ? "" : path;
+        this.downloadSubfolder = next;
+        if (subInput) subInput.value = next;
         this.persist();
         this.updateDownloadTarget(model, kind, targetEl);
         refresh();
@@ -2877,8 +2845,12 @@ class GalleryApp {
       host.appendChild(row);
       if (hasChildren && isExpanded) for (const child of kids) renderNode(child, depth + 1);
     };
-    host.appendChild(mkSelect("", "(root)", !current));
+    // No "(root)" row: the tree itself is top-level (the root); clicking the
+    // active folder again clears back to the root.
     for (const top of children.get("") || []) renderNode(top, 0);
+  }
+
+  updateDownloadTarget(model, kind, targetEl) {
   }
 
   updateDownloadTarget(model, kind, targetEl) {
