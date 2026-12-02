@@ -402,6 +402,13 @@ function hookWidget(node) {
   const widget = nameWidgetForNode(node);
   if (!widget || widget.__illHooked) return;
   widget.__illHooked = true;
+  // Friendly default header (app mode shows widget labels). Only fills in
+  // a blank/default label so a user's own rename always wins.
+  try {
+    if (!widget.label || widget.label === widget.name) {
+      widget.label = kindForNode(node) === "checkpoints" ? "Checkpoint" : "LoRA";
+    }
+  } catch { /* keep the stock widget name */ }
   const prev = widget.callback;
   widget.callback = function () {
     const r = prev?.apply(this, arguments);

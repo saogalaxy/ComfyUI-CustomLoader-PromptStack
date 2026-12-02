@@ -2082,6 +2082,14 @@ function attachGallery(node) {
     open: true,
   };
   node.__illGallery = ui;
+  // Friendly default header for the merge toggle (app mode shows widget
+  // labels). Only fills in a blank/default label so a rename always wins.
+  try {
+    const mergeWidget = (node.widgets || []).find((w) => w?.name === "merge_activation");
+    if (mergeWidget && (!mergeWidget.label || mergeWidget.label === mergeWidget.name)) {
+      mergeWidget.label = "Merge triggers";
+    }
+  } catch { /* keep the stock widget name */ }
   if (combined) {
     readCombinedPromptStack(node);
     renderLauncherPromptStack(node);
