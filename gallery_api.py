@@ -877,7 +877,11 @@ def _normalize_favorite_item(item: dict[str, Any], folders: list[dict[str, Any]]
     else:
         asset_kind = "lora"
     source = "local" if str(item.get("source") or "").lower() == "local" else "remote"
-    model = _slim_favorite_model(item.get("model") if isinstance(item.get("model"), dict) else {})
+    slim = _slim_favorite_model(item.get("model") if isinstance(item.get("model"), dict) else {})
+    # Don't persist an empty skeleton ({id: None, modelVersions: []}) for
+    # items that never had a model (e.g. local favorites): a truthy-but-empty
+    # model shadows the real preview_url in card rendering.
+    model = slim if (slim.get("id") or slim.get("modelVersions")) else {}
     local = item.get("local") if isinstance(item.get("local"), dict) else {}
     model_id = str(item.get("model_id") or model.get("id") or "")
     local_path = str(local.get("relative_path") or local.get("filename") or "")

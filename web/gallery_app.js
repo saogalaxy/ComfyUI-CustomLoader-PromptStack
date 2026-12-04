@@ -1552,7 +1552,10 @@ class GalleryApp {
     // stored snapshot lacks one). Fall back to the current local entry — the
     // same source the detail pane renders.
     const localAsset = item.source === "local" ? this.favoriteLocalAsset(item) : null;
-    const image = item.model ? modelImage(item.model) : (item.preview_url || localAsset?.preview_url || "");
+    // NOTE: stored favorites may carry an empty model skeleton ({id: null,
+    // modelVersions: []}) that modelImage() resolves to "". Prefer real
+    // preview URLs first so those items still show their photo.
+    const image = item.preview_url || localAsset?.preview_url || (item.model ? modelImage(item.model) : "");
     if (image) {
       const img = el("img");
       img.loading = "lazy";
