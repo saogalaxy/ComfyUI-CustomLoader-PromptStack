@@ -1281,7 +1281,17 @@ def _asset_embedded_texts(path: str) -> tuple[str, str]:
                 if not isinstance(entries, list):
                     return ""
                 sep = "\n" if separator == "newline" else " " if separator == "space" else ", "
-                return sep.join(str(e.get("text") or "").strip() for e in entries if isinstance(e, dict) and e.get("on", True) and str(e.get("text") or "").strip())[:4000]
+                return sep.join(str(e.get("text") or "").strip() for e in entries if isinstance(e, dict) and e.get("on", True) and not e.get("neg") and str(e.get("text") or "").strip())[:4000]
+
+            def stack_neg_texts(stack_raw: Any, separator: str) -> str:
+                try:
+                    entries = json.loads(stack_raw) if isinstance(stack_raw, str) else stack_raw
+                except (ValueError, TypeError):
+                    return ""
+                if not isinstance(entries, list):
+                    return ""
+                sep = "\n" if separator == "newline" else " " if separator == "space" else ", "
+                return sep.join(str(e.get("text") or "").strip() for e in entries if isinstance(e, dict) and e.get("on", True) and e.get("neg") is True and str(e.get("text") or "").strip())[:4000]
 
             def resolve_node(node_id: Any, out_idx: Any, seen: frozenset, depth: int) -> str:
                 if depth > 8 or (str(node_id), str(out_idx)) in seen:
@@ -1310,8 +1320,22 @@ def _asset_embedded_texts(path: str) -> tuple[str, str]:
                         idx = int(out_idx)
                     except (ValueError, TypeError):
                         idx = -1
+                    sep = str(inputs.get("prompt_separator") or "comma")
                     if idx == 4:
-                        return stack_texts(inputs.get("prompt_stack"), str(inputs.get("prompt_separator") or "comma"))
+                        return stack_texts(inputs.get("prompt_stack"), sep)
+                    if idx == 5:
+                        return stack_neg_texts(inputs.get("prompt_stack"), sep)
+                    return ""
+                if "illustriousfullstacker" in ct:
+                    try:
+                        idx = int(out_idx)
+                    except (ValueError, TypeError):
+                        idx = -1
+                    sep = str(inputs.get("prompt_separator") or "comma")
+                    if idx == 5:
+                        return stack_texts(inputs.get("prompt_stack"), sep)
+                    if idx == 6:
+                        return stack_neg_texts(inputs.get("prompt_stack"), sep)
                     return ""
                 return ""
 
@@ -1397,7 +1421,8 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
             inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
             ct = class_type.lower()
             # Illustrious stacker nodes keep LoRAs/prompts in JSON-string inputs.
-            if "combinedstacker" in ct.replace("_", "") or "promptstacker" in ct.replace("_", ""):
+            # (Full Stacker shares the Combined Stacker's input names.)
+            if "combinedstacker" in ct.replace("_", "") or "promptstacker" in ct.replace("_", "") or "fullstacker" in ct.replace("_", ""):
                 try:
                     loras = json.loads(inputs.get("lora_stack")) if isinstance(inputs.get("lora_stack"), str) else inputs.get("lora_stack") or []
                 except (ValueError, TypeError):
@@ -1431,6 +1456,10 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
                     prompt_entry = {"type": "prompt", "name": str(entry.get("name") or "prompt"), "text": str(entry.get("text") or ""), "modelVersionId": "", "modelId": "", "_stack_pos": pos}
                     if not any(r.get("name") == prompt_entry["name"] and r.get("type") == "prompt" and r.get("text") == prompt_entry["text"] for r in resources):
                         resources.append(prompt_entry)
+                if "fullstacker" in ct.replace("_", ""):
+                    ckpt = str(inputs.get("ckpt_name") or "").strip()
+                    if ckpt and not any(r.get("type") == "checkpoint" and r.get("name") == ckpt for r in resources):
+                        resources.append({"type": "checkpoint", "name": ckpt, "modelVersionId": "", "modelId": "", "_order": -1})
                 continue
             kind = None
             name = None
