@@ -14,7 +14,7 @@ ModelVault brings that entire workflow inside ComfyUI. Browse Civitai or your lo
 
 The ModelVault overlay gives you six tabs in one place:
 
-* **Discover** — Search Civitai with kind tabs (Checkpoint / UNet / LoRA), sort, period, base-model, category, and tag filters, plus content-level control (PG through XXX). Results keep loading as you scroll, cards show installed badges, and every card expands into a full detail view with trigger words.
+* **Discover** — Search Civitai by model type (Checkpoints, UNet, or LoRAs), with sort, period, base-model, category, and tag filters, plus content-level control (PG through XXX). Results keep loading as you scroll, cards show installed badges, and every card expands into a full detail view with trigger words.
 
 * **Photos** — Browse community images; one click resolves the exact model + version a photo used and shows whether you already have it installed. Save a photo's prompt straight into your prompt library.
 
