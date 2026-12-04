@@ -1,55 +1,88 @@
-# ModelVault: browse Civitai, manage your model library, and stack prompts — without leaving ComfyUI
+# ModelVault: Browse Civitai, Manage Your Model Library, and Stack Prompts — Without Leaving ComfyUI
 
-If your workflow is "find a LoRA on Civitai, download it, hunt through folders, copy trigger words from a text file, paste them into a prompt and hope you got them right" — this is for you. **ModelVault** puts the whole loop inside ComfyUI: discover models on Civitai, download them into the right folders, see what's installed, stack LoRAs with their trigger words intact, and combine everything with a saved-prompt library in a single node.
+Normally, adding a model in ComfyUI means bouncing between browser tabs and folders: searching Civitai in your browser, downloading the file into models/loras or models/checkpoints, refreshing ComfyUI, hunting down the filename in a text dropdown, and going back to the model page to check its trigger words. And once your local folder grows past a few dozen files, plain text dropdowns stop telling you what anything actually looks like.
 
-GitHub + installs: `https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack`
-(ComfyUI Manager → search `ModelVault`, or copy the folder into `ComfyUI/custom_nodes` and restart.)
+ModelVault brings that entire workflow inside ComfyUI. Browse Civitai or your local library visually, download models straight into the right folders, click to load them into your graph with their trigger words intact, and combine them with a saved-prompt library on a single node.
 
-## 1. A real model library, not a folder maze
+* GitHub: https://github.com/saogalaxy/ComfyUI-CustomLoader-PromptStack
 
-The Node Gallery overlay is the heart of the pack. Six tabs, one place:
-
-- **Discover** — search Civitai with kind tabs (Checkpoint / UNet / LoRA), base-model, tag and folder filters, multi-image cards with a lightbox. Early-access and Buzz-gated items are handled inline.
-- **Photos** — browse community images; one click resolves the exact model + version a photo used (never a dead text search) and shows its install state.
-- **Local** — everything you have installed, with previews, trigger words, activation text, match-by-hash, and a preview generator.
-- **Favorites & Assets** — favorite Civitai entries into folders; reusable prompt/text assets with their own mini-library.
-- **Downloads** — queue files from any Civitai page straight into the correct model folder and subfolder tree (no more `1xl/1xl` duplicates, no absolute-path guessing). Civitai exposes no personal download history, so the queue is tracked locally by the pack.
-- **Settings** — API key, folders, sidebar/button visibility.
-
-![Node Gallery overlay: Discover Civitai models with installed badges](https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/img/gallery-overlay-discover.png)
-
-Every card shows **installed badges**, so you instantly know what you already own. Favorite Civitai entries into folders, and open any installed model for the full detail view — preview, activation text, the exact Civitai model + version match, and one-click **Add to stack**:
-
-![Local library detail: preview, Civitai match, trigger words, add to stack](https://raw.githubusercontent.com/saogalaxy/ComfyUI-CustomLoader-PromptStack/main/img/gallery-overlay-detail.png)
-
-Bulk select/move/delete keeps big libraries tidy. It reads the sidecars you already have (`model.json`, `.api_info.json`, `.cm-info.json`) — nothing to re-tag.
-
-## 2. LoRAs that remember their own trigger words
-
-Each stacked LoRA keeps its own **model/clip strengths, trigger preset, and activation text** on the node itself, with per-row enable toggles and reorder arrows. The `activation` output joins the whole stack, so the sampler always gets the words the LoRA was trained on — no more lost trigger words.
-
-## 3. A saved-prompt library with pos/neg routing
-
-The Prompt Stacker is a grouped, tagged, searchable library that lives in your ComfyUI user folder. Stack entries on any node, edit them inline, save edits back. Each entry routes **pos or neg** with one click, feeding the `prompt` and `neg_prompt` outputs. Turn on `merge_activation` and the LoRA triggers are prepended into the prompt automatically — no Concat nodes.
-
-## 4. One node to run it all: the Full Stack
-
-The **Full Stack Builder (Checkpoint + LoRA + Prompt)** replaces the classic three-node chain (checkpoint + LoRA + prompt). It loads the checkpoint (with a compact preview card + expandable info on top), applies the live LoRA stack, and joins the saved prompt stack — outputting model, clip, vae, activation, info, prompt **and** neg_prompt. Seven copy-paste example workflows ship in `example_workflows/`, from single nodes up to the full stack, each opening in **App Mode** with controls ordered checkpoint → LoRA → prompt → save location.
-
-## 5. Built around Illustrious, open to everything
-
-Trigger-word handling follows the **Illustrious** sidecar conventions (`activation text`, `trained words`), and the example stack in the screenshots uses Illustrious-family checkpoints — but any model ComfyUI loads works, sidecars or not. Models without metadata simply load normally.
+* Install: search ModelVault in ComfyUI Manager (or clone/copy the folder into `ComfyUI/custom_nodes` and restart ComfyUI). The full starter workflow ships in the repo — see section 5.
 
 ---
 
-**Screenshots referenced in the body (all in the repo under `img/`, embedded via raw URLs):**
+## 1. A Visual Model Library, Not Plain Text Dropdowns
 
-1. `img/example-06-full-stacker.png` — hero shot + article cover: the Full Stack node wired end to end
-2. `img/example-06-full-stacker-app.png` — the same workflow in App Mode
-3. `img/gallery-overlay-discover.png` — Node Gallery overlay: Discover with installed badges
-4. `img/gallery-overlay-detail.png` — Local library detail pane
-5. `img/example-03-lora-gallery.png` — LoRA Gallery stack on the canvas
-6. `img/example-04-prompt-stack.png` — prompt stack with pos/neg
-7. `img/example-01-checkpoint-loader.png` — checkpoint preview + info panel
+The ModelVault overlay gives you six tabs in one place:
 
-**Posting:** civitai.com → Create (＋) → Article → paste title + body, tag it `comfyui`, `workflow`, `tutorial`, `lora`, `illustrious`. Publish. (Or update the existing draft #40389 via the API.)
+* **Discover** — Search Civitai with kind tabs (Checkpoint / UNet / LoRA), sort, period, base-model, category, and tag filters, plus content-level control (PG through XXX). Results keep loading as you scroll, cards show installed badges, and every card expands into a full detail view with trigger words.
+
+* **Photos** — Browse community images; one click resolves the exact model + version a photo used and shows whether you already have it installed. Save a photo's prompt straight into your prompt library.
+
+* **Local** — Everything you have installed, with previews, trigger words, activation text, Civitai match-by-hash, and a preview generator. Per-kind folders (Checkpoint / UNet / LoRA each remember their own), bulk select / move / delete, and paging that stays fast with hundreds of models.
+
+* **Favorites** — Star anything from Discover or Local into folders; cards show the same previews as the library, and a star on every card removes it just as fast.
+
+* **Assets** — Your output folder as a browsable grid with its own search, bulk move/delete, and favoriting — renders, comparisons, and keepers stop disappearing into `output/`.
+
+* **Downloads** — Queue files straight into the correct model folder and subfolder tree (no duplicate nested folders or manual path guessing). Because Civitai exposes no personal download history, the queue is tracked locally by the pack.
+
+Settings (gear icon) holds the API key, download folders, NSFW toggle, and UI visibility options.
+
+![ModelVault overlay: Discover Civitai models with installed badges](img/gallery-overlay-discover.png)
+
+Every card shows installed badges, so you immediately see what you already own. Open any model for its full detail view — preview, activation text, exact Civitai model + version match, and one click to send it to your active stack:
+
+![Model detail: preview, Civitai match, trigger words](img/gallery-overlay-detail.png)
+
+It reads the sidecars you already have (`model.json`, `.api_info.json`, `.cm-info.json`) — nothing to re-tag.
+
+---
+
+## 2. LoRAs That Keep Their Trigger Words Attached
+
+Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text right on the node, with per-row enable toggles, reorder arrows, a clip-lock switch (strengths move together), and 0.1-step sliders with a live readout above each one. The `activation` output joins the active stack automatically, so your sampler always receives the words the LoRA was trained on.
+
+---
+
+## 3. A Saved-Prompt Library with Pos/Neg Routing
+
+The Prompt Stacker is a grouped, tagged, searchable prompt library stored in your ComfyUI user folder. Stack entries on any node, edit them inline, and save edits back. Each entry routes **pos** or **neg** with one click, feeding the `prompt` and `neg_prompt` outputs. Enable merge to prepend your LoRA triggers into `prompt` automatically using your chosen separator (comma, newline, or space) — no Concat nodes required.
+
+---
+
+## 4. One Node to Run It All: The Full Stack
+
+**Full Stack (Checkpoint + LoRA + Prompt)** replaces the classic three-node chain. It loads the checkpoint (with a compact preview card and expandable info on top), applies the live LoRA stack, and joins the saved prompt stack — outputting `model`, `clip`, `vae`, `activation`, `info`, `prompt`, and `neg_prompt`.
+
+For modular graphs, the pack also includes dedicated nodes:
+
+* Checkpoint Loader with Preview (`model`, `clip`, `vae`, `preview`, `info`)
+* LoRA Loader with Preview + Triggers (`model`, `clip`, `preview`, `activation`, `info`)
+* LoRA Gallery Browser (`model`, `clip`, `activation`, `info`)
+* Combined Stack — LoRA + Prompt Builder (`model`, `clip`, `activation`, `info`, `prompt`, `neg_prompt`)
+* Prompt Stacker (`prompt`, `neg_prompt`)
+* Model Info Reader (`preview`, `activation`, `info` — without loading weights)
+
+![Full stacker in App Mode](img/example-06-full-stacker-app.png)
+
+---
+
+## 5. Start Here: The 00 App-Mode Workflow (SDXL Image Generation)
+
+`example_workflows/` ships nine copy-paste workflows, from single nodes up to the full stack — and they open in the Workflows tab under this pack's name, ready to load with one click. **Start with `00_illustrious_app_mode.json`**: the complete SDXL image pipeline (Full Stacker → sampler → FaceDetailer → 4x upscale → save). Pick any SDXL-family checkpoint on the node (Illustrious, Pony, NoobAI…), type a prompt, queue — no wiring needed.
+
+Three one-time requirements for the starter workflow:
+
+| What | Get it | Put it in (inside your ComfyUI install) |
+|---|---|---|
+| **ComfyUI Impact Pack** (provides the FaceDetailer nodes) | ComfyUI Manager → Custom Nodes → install `ComfyUI-Impact-Pack`, then restart | `custom_nodes/` (via Manager, nothing manual) |
+| **Face detector** `face_yolov8m.pt` | [Bingsu/adetailer `face_yolov8m.pt`](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt) | `models/ultralytics/bbox/face_yolov8m.pt` |
+| **Upscaler** `4x-UltraSharp.pth` | [Kim2091/UltraSharp `4x-UltraSharp.pth`](https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.pth) | `models/upscale_models/4x-UltraSharp.pth` |
+
+The Impact Pack downloads a missing face detector automatically on first run if you have internet — the links above are the fallback (or for offline machines). If a node shows red after loading, you are almost certainly missing the Impact Pack: install it, restart ComfyUI, reload the workflow.
+
+---
+
+## 6. Built Around Illustrious, Open to Everything
+
+Trigger-word handling follows Illustrious sidecar conventions (`activation_text`, `trained_words`), and the example stack uses Illustrious-family checkpoints — but any model ComfyUI loads works, sidecars or not. Models without metadata simply load normally.
