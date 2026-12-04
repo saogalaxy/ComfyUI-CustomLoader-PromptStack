@@ -688,8 +688,10 @@ class GalleryApp {
       );
       options.appendChild(this.buildSelect([["", "All media"], ["video", "Videos only"], ["image", "Photos only"]], this.photoMedia, (value) => {
         this.photoMedia = value;
-        const forced = this.ensureVideoSort();
-        if (!forced) this.persist();
+        // "Hide videos" + "Videos only" can never show anything.
+        if (value === "video" && this.hideVideos) this.hideVideos = false;
+        this.ensureVideoSort();
+        this.persist();
         this.render();
         if (this.view === "photos") this.loadPhotos(true); else this.renderResults();
       }));
@@ -1144,9 +1146,9 @@ class GalleryApp {
     }
   }
 
-  async loadPhotos(reset = true) {
+  async loadPhotos(reset = true, _depth = 0) {
     if (this.photoLoading) {
-      this.photoQueued = true;
+      this.photoQueue = true;
       return;
     }
     this.ensureVideoSort();
@@ -1192,6 +1194,11 @@ class GalleryApp {
         this.photoQueued = false;
         this.loadPhotos(true);
       }
+    }
+    // "Videos only" pages are mostly photos server-side, so keep pulling
+    // until the visible grid has something to show (or pages run out).
+    if (this.photoMedia && this.visiblePhotos().length < 24 && this.photoCursor && _depth < 4 && !this.photoLoading) {
+      return this.loadPhotos(false, _depth + 1);
     }
   }
 
