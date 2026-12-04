@@ -2536,13 +2536,17 @@ class GalleryApp {
       const block = el("div", "ng-prompt-block");
       block.appendChild(el("h3", "", "Generation resources"));
       const list = el("div", "ng-resource-list");
+      // Repaint thumbnails once, only while the local index is still warming.
+      // Prompt-type rows can never match a local file, so an unmatched row
+      // alone must NOT trigger a repaint or the detail re-renders forever.
+      const poolsReady = [this.localItems.loras, this.localItems.checkpoints, this.localItems.unet].every(Boolean);
       let needsLocalIndex = false;
       for (const resource of asset.resources) {
         // show the file name, not a raw output-relative path; same row
         // style as the Discover/Photos resource lists.
         const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : (resource.modelVersionId || resource.modelId || "resource");
         const matched = this.findLocalResource({ ...resource, name: label });
-        if (!matched) needsLocalIndex = true;
+        if (!matched && !poolsReady) needsLocalIndex = true;
         const row = el("button", "ng-resource ng-resource-click ng-resource-row", "");
         row.type = "button";
         row.title = `Add ${label} to a stacker${matched ? " (installed)" : ""}`;
