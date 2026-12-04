@@ -1193,7 +1193,9 @@ class GalleryApp {
     this.setStatus("Loading Civitai photos…");
     this.renderResults();
     const params = new URLSearchParams({
-      limit: "40",
+      // Videos are ~1 in 40 even with types=video (Civitai ignores the
+      // filter), so pull bigger pages to cut round trips.
+      limit: this.photoMedia === "video" ? "100" : "40",
       sort: this.sort,
       period: this.period,
       browsingLevel: String(levelMask(this.levels) || 3),
@@ -1206,10 +1208,12 @@ class GalleryApp {
       const data = await getJson(`/illustrious/gallery/images?${params.toString()}`);
       const seen = new Set(this.photoItems.map((item) => String(item.id)));
       for (const photo of data.items || []) {
-        if (!seen.has(String(photo.id))) {
-          seen.add(String(photo.id));
-          this.photoItems.push(photo);
-        }
+        if (seen.has(String(photo.id))) continue;
+        seen.add(String(photo.id));
+        // Videos-only: don't hoard the photos Civitai mixes in — keep the
+        // list videos-only so counts stay honest and memory stays flat.
+        if (this.photoMedia === "video" && String(photo.type || "image").toLowerCase() !== "video") continue;
+        this.photoItems.push(photo);
       }
       this.photoCursor = data?.metadata?.nextCursor || "";
       const unit = (this.view === "videos" || this.photoMedia === "video") ? "videos" : "photos";
