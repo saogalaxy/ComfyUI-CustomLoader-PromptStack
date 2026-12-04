@@ -18,6 +18,8 @@ const KINDS = [
   { id: "unet", label: "UNet" },
   { id: "loras", label: "LoRA" },
 ];
+const LOCAL_PAGE_SIZE = 120;
+const ASSET_PAGE_SIZE = 120;
 const PREFS_KEY = "node-gallery-prefs-v1";
 
 // Download failure classification labels + actionable advice (clean-room parity).
@@ -251,6 +253,8 @@ class GalleryApp {
     this.photoResourceLoadingId = "";
     this.savePromptFor = null;
     this.localItems = { loras: null, checkpoints: null, unet: null };
+    this.localLimit = LOCAL_PAGE_SIZE;
+    this.assetLimit = ASSET_PAGE_SIZE;
     this.localLoadingKinds = new Set();
     this.localAllRequested = false;
     this.favoriteStore = { folders: [], items: [] };
@@ -1039,6 +1043,7 @@ class GalleryApp {
     if (!["loras", "checkpoints", "unet"].includes(kind)) return;
     if (this.localLoadingKinds.has(kind)) return;
     if (!force && this.localItems[kind]) return;
+    if (force) this.localLimit = LOCAL_PAGE_SIZE;
     this.localLoadingKinds.add(kind);
     const current = kind === this.kind;
     if (current) this.setStatus("Loading installed models…");
@@ -1288,8 +1293,14 @@ class GalleryApp {
       return;
     }
     const grid = el("div", "ng-grid");
-    for (const item of items) grid.appendChild(this.buildLocalCard(item));
+    for (const item of items.slice(0, this.localLimit)) grid.appendChild(this.buildLocalCard(item));
     this.results.appendChild(grid);
+    if (items.length > this.localLimit) {
+      this.results.appendChild(this.moreButton(() => {
+        this.localLimit += LOCAL_PAGE_SIZE;
+        this.renderResults();
+      }, `Show more (${this.localLimit} of ${items.length})`));
+    }
   }
 
   renderFavoriteGrid() {
@@ -1737,8 +1748,8 @@ class GalleryApp {
     return wrap;
   }
 
-  moreButton(onClick) {
-    return button(this.discoverLoading || this.photoLoading ? "Loading…" : "Load more", onClick, "ng-more");
+  moreButton(onClick, label) {
+    return button(label || (this.discoverLoading || this.photoLoading ? "Loading…" : "Load more"), onClick, "ng-more");
   }
 
   // ---------------------------------------------------------------- details
@@ -2312,6 +2323,7 @@ class GalleryApp {
   async loadAssets(force = false) {
     if (this.assetLoading) return;
     this.assetLoading = true;
+    this.assetLimit = ASSET_PAGE_SIZE;
     this.setStatus("Searching local files…");
     // Paint the loading state immediately: without this the grid keeps
     // showing the stale "no assets" empty state for the whole first scan.
@@ -2386,8 +2398,14 @@ class GalleryApp {
     if (this.assetLoading && !this.assets.length) { this.results.appendChild(this.skeletonGrid()); return; }
     if (!this.assets.length) { this.results.appendChild(this.emptyState("No output assets yet. Generate something, or check the output folder.")); return; }
     const grid = el("div", "ng-asset-grid");
-    for (const asset of this.assets) grid.appendChild(this.buildAssetCard(asset));
+    for (const asset of this.assets.slice(0, this.assetLimit)) grid.appendChild(this.buildAssetCard(asset));
     this.results.appendChild(grid);
+    if (this.assets.length > this.assetLimit) {
+      this.results.appendChild(this.moreButton(() => {
+        this.assetLimit += ASSET_PAGE_SIZE;
+        this.renderResults();
+      }, `Show more (${this.assetLimit} of ${this.assets.length})`));
+    }
   }
 
   buildAssetCard(asset) {
