@@ -348,7 +348,9 @@ class GalleryApp {
     for (const name of MODEL_SORTS) this.sortSelect.appendChild(new Option(name, name));
     this.sortSelect.addEventListener("change", () => {
       this.sort = this.sortSelect.value;
-      this.persist();
+      const forced = this.ensureVideoSort();
+      if (!forced) this.persist();
+      this.render();
       if (this.view === "photos") this.loadPhotos(true);
       else if (this.view === "discover") this.loadDiscover(true);
     });
@@ -520,6 +522,20 @@ class GalleryApp {
     this.render();
   }
 
+  videoSortRequired() {
+    // Civitai only honors types=video with Newest sorts; any other sort
+    // silently returns photos, so video-only browsing must use Newest.
+    return this.view === "photos" && this.photoMedia === "video" && this.sort !== "Newest";
+  }
+
+  ensureVideoSort() {
+    if (!this.videoSortRequired()) return false;
+    this.sort = "Newest";
+    if (this.sortSelect) this.sortSelect.value = "Newest";
+    this.persist();
+    return true;
+  }
+
   refresh(force = false) {
     this.loadView(force);
   }
@@ -672,7 +688,9 @@ class GalleryApp {
       );
       options.appendChild(this.buildSelect([["", "All media"], ["video", "Videos only"], ["image", "Photos only"]], this.photoMedia, (value) => {
         this.photoMedia = value;
-        this.persist();
+        const forced = this.ensureVideoSort();
+        if (!forced) this.persist();
+        this.render();
         if (this.view === "photos") this.loadPhotos(true); else this.renderResults();
       }));
       addGroup("Media", options);
@@ -1131,6 +1149,7 @@ class GalleryApp {
       this.photoQueued = true;
       return;
     }
+    this.ensureVideoSort();
     if (!reset && !this.photoCursor) return;
     this.photoLoading = true;
     this.photoError = "";
