@@ -1565,6 +1565,15 @@ class GalleryApp {
     }
     art.appendChild(el("span", "ng-badge", item.type === "unet" ? "UNet" : item.asset_kind === "checkpoint" ? "Checkpoint" : "LoRA"));
     if (this.favoriteLocalAsset(item)) art.appendChild(el("span", "ng-installed", "Installed"));
+    const star = el("button", "ng-star", "★");
+    star.type = "button";
+    star.title = "Remove favorite";
+    star.setAttribute("aria-label", "Remove favorite");
+    star.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.toggleFavorite(item, true);
+    });
+    art.appendChild(star);
     const body = el("div", "ng-card-body");
     body.append(el("div", "ng-card-title", item.name || "Untitled"));
     body.appendChild(el("div", "ng-card-creator", item.creator ? `@${item.creator}` : item.source === "local" ? "Local" : "Civitai"));
