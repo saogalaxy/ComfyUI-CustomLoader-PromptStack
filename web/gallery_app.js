@@ -766,6 +766,16 @@ class GalleryApp {
       if (this.photoCursor && !this.photoLoading) this.loadPhotos(false);
     } else if (this.view === "discover") {
       if (this.discoverCursor && !this.discoverLoading) this.loadDiscover(false);
+    } else if (this.view === "local") {
+      if (this.localLimit < this.filteredLocalItems().length) {
+        this.localLimit += LOCAL_PAGE_SIZE;
+        this.renderResults();
+      }
+    } else if (this.view === "assets") {
+      if (this.assetLimit < this.assets.length) {
+        this.assetLimit += ASSET_PAGE_SIZE;
+        this.renderResults();
+      }
     }
   }
 
