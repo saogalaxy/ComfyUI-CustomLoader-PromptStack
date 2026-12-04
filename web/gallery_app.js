@@ -997,7 +997,9 @@ class GalleryApp {
     try {
       const data = await getJson("/illustrious/gallery/settings");
       this.settings = data;
-      if (!this.prefs.levels) this.levels = data.allow_nsfw ? LEVELS.map((level) => level.bit) : [1, 2];
+      // Fresh installs default to PG only so Photos is safe and non-empty;
+      // explicit user picks (persisted prefs) are never overridden here.
+      if (!this.prefs.levels) this.levels = [1];
       return data;
     } catch (error) {
       this.setStatus(`Could not load settings: ${error.message || error}`, true);
@@ -1546,7 +1548,11 @@ class GalleryApp {
     if (this.selected.favorite?.key === item.key) card.classList.add("selected");
     card.tabIndex = 0;
     const art = el("div", "ng-card-art");
-    const image = item.model ? modelImage(item.model) : item.preview_url;
+    // Local favorites may have been starred before a preview existed (or the
+    // stored snapshot lacks one). Fall back to the current local entry — the
+    // same source the detail pane renders.
+    const localAsset = item.source === "local" ? this.favoriteLocalAsset(item) : null;
+    const image = item.model ? modelImage(item.model) : (item.preview_url || localAsset?.preview_url || "");
     if (image) {
       const img = el("img");
       img.loading = "lazy";
