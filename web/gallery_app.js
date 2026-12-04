@@ -528,7 +528,10 @@ class GalleryApp {
     }
     this.search.hidden = this.view === "downloads" || this.view === "settings";
     this.sortSelect.hidden = this.view !== "discover" && this.view !== "photos";
-    this.periodSelect.hidden = this.view !== "photos";
+    // The period also filters Discover searches, so keep its selector visible
+    // there too. It used to be Photos-only, which left Discover silently stuck
+    // on a persisted narrow period (e.g. Day ends Checkpoint/UNet at ~42).
+    this.periodSelect.hidden = this.view !== "photos" && this.view !== "discover";
     this.refreshButton.hidden = this.view === "settings";
     if (this.search.value !== this.query && document.activeElement !== this.search) this.search.value = this.query;
     this.search.placeholder = this.view === "discover"
@@ -1069,7 +1072,8 @@ class GalleryApp {
         }
       }
       this.discoverCursor = data?.metadata?.nextCursor || "";
-      this.setStatus(`${this.discoverItems.length} models${this.discoverCursor ? " · more available" : ""}`);
+      const periodSuffix = this.period && this.period !== "AllTime" ? ` · ${this.period}` : "";
+      this.setStatus(`${this.discoverItems.length} models${periodSuffix}${this.discoverCursor ? " · more available" : ""}`);
     } catch (error) {
       this.discoverError = String(error?.message || error);
       this.setStatus(`Civitai search failed: ${this.discoverError}`, true);
