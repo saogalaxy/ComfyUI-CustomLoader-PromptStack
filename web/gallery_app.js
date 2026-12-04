@@ -2343,6 +2343,7 @@ class GalleryApp {
     this.renderResults();
     try {
       const params = new URLSearchParams({ kind: this.assetKind || "", folder: this.assetFolder || "", query: this.query.trim(), limit: "800" });
+      if (force) params.set("_", String(Date.now()));
       const data = await getJson(`/illustrious/gallery/assets?${params.toString()}`);
       this.assets = data.items || [];
       this.assetFolders = data.folders || [];

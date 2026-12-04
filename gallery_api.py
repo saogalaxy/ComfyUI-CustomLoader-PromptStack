@@ -1233,27 +1233,40 @@ def _assets_root() -> str:
         return os.path.abspath(os.path.join(folder_paths.models_dir, "..", "output"))
 
 
-def _asset_embedded_texts(path: str) -> tuple[str, str]:
+def _asset_embedded_texts(path: str, _cache: dict[str, Any] | None = None) -> tuple[str, str]:
     """Best-effort (positive, negative) prompts from embedded ComfyUI metadata.
 
     The ComfyUI API-format `prompt` maps node ids to nodes; the sampler's
     `positive`/`negative` inputs point at the CLIPTextEncode nodes, so resolve
     those links instead of grabbing the first text field (which is often the
     negative prompt).
+
+    `_cache` is a per-file scratch dict so prompt/negative/resources share a
+    single sidecar read + PNG open instead of three.
     """
+    cache = _cache if isinstance(_cache, dict) else {}
     # sidecar first (activation text is always a positive-style prompt)
+    if "sidecar" not in cache:
+        try:
+            cache["sidecar"] = read_sidecar_info(path)
+        except Exception:
+            cache["sidecar"] = {}
     try:
-        info = read_sidecar_info(path)
-        text = str(info.get("activation_text") or "").strip()
+        text = str((cache.get("sidecar") or {}).get("activation_text") or "").strip()
         if text:
             return text[:2000], ""
     except Exception:
         pass
     # embedded ComfyUI PNG prompt -> follow sampler positive/negative links
+    if "raw_prompt" not in cache:
+        try:
+            from PIL import Image  # type: ignore
+            with Image.open(path) as im:
+                cache["raw_prompt"] = str((getattr(im, "info", {}) or {}).get("prompt") or "")
+        except Exception:
+            cache["raw_prompt"] = ""
     try:
-        from PIL import Image  # type: ignore
-        with Image.open(path) as im:
-            raw = str((getattr(im, "info", {}) or {}).get("prompt") or "")
+        raw = str(cache.get("raw_prompt") or "")
         if raw:
             data = json.loads(raw)
             nodes = data if isinstance(data, dict) else {}
@@ -1375,33 +1388,36 @@ def _asset_embedded_texts(path: str) -> tuple[str, str]:
     return "", ""
 
 
-def _asset_prompt(path: str) -> str:
+def _asset_prompt(path: str, _cache: dict[str, Any] | None = None) -> str:
     """Best-effort embedded generation prompt for reuse + display."""
-    return _asset_embedded_texts(path)[0]
+    return _asset_embedded_texts(path, _cache)[0]
 
 
-def _asset_negative(path: str) -> str:
+def _asset_negative(path: str, _cache: dict[str, Any] | None = None) -> str:
     """Best-effort embedded negative prompt for display."""
-    return _asset_embedded_texts(path)[1]
+    return _asset_embedded_texts(path, _cache)[1]
 
 
-def _asset_resources(path: str) -> list[dict[str, Any]]:
+def _asset_resources(path: str, _cache: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Resources used for a generation (models/LoRAs/CLIP/VAE/etc.) from
     embedded ComfyUI PNG `prompt` / `workflow`, like the Discover tab shows."""
     resources: list[dict[str, Any]] = []
     ext = os.path.splitext(path)[1].lower()
     if ext not in ASSET_IMAGE_EXTS:
         return resources
-    raw_prompt = ""
-    raw_workflow = ""
-    try:
-        from PIL import Image  # type: ignore
-        with Image.open(path) as im:
-            info = getattr(im, "info", {}) or {}
-            raw_prompt = str(info.get("prompt") or "")
-            raw_workflow = str(info.get("workflow") or "")
-    except Exception:
-        raw_prompt = ""
+    cache = _cache if isinstance(_cache, dict) else {}
+    if "raw_prompt" not in cache or "raw_workflow" not in cache:
+        try:
+            from PIL import Image  # type: ignore
+            with Image.open(path) as im:
+                info = getattr(im, "info", {}) or {}
+                cache.setdefault("raw_prompt", str(info.get("prompt") or ""))
+                cache.setdefault("raw_workflow", str(info.get("workflow") or ""))
+        except Exception:
+            cache.setdefault("raw_prompt", "")
+            cache.setdefault("raw_workflow", "")
+    raw_prompt = str(cache.get("raw_prompt") or "")
+    raw_workflow = str(cache.get("raw_workflow") or "")
     # also check sidecar / .txt
     if not raw_prompt:
         base = os.path.splitext(path)[0]
@@ -1567,22 +1583,42 @@ def _slim_asset(root: str, path: str) -> dict[str, Any]:
         mtime = os.path.getmtime(path)
     except OSError:
         mtime = 0
-    kind = _asset_kind(path)
+    return _slim_asset_enriched(root, rel, size, mtime, _asset_kind(path))
+
+
+def _slim_asset_enriched(root: str, rel: str, size: int, mtime: float, kind: str) -> dict[str, Any]:
+    """Light card payload. One shared per-file scratch dict means a single
+    sidecar read + PNG open instead of three (prompt, negative, resources
+    each did their own before)."""
+    path = os.path.join(root, rel)
+    cache: dict[str, Any] = {}
     return {
-        "name": os.path.basename(path),
+        "name": os.path.basename(rel.replace("\\", "/")),
         "relative_path": rel,
         "folder": os.path.dirname(rel).replace("\\", "/") if os.path.dirname(rel) else "",
         "kind": kind,
         "type": kind,
-        "ext": os.path.splitext(path)[1].lower(),
+        "ext": os.path.splitext(rel)[1].lower(),
         "size": size,
         "mtime": mtime,
         "url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}",
         "download_url": f"/illustrious/gallery/assets/file?path={urllib.parse.quote(rel)}&download=1",
-        "prompt": _asset_prompt(path) if kind == "image" else "",
-        "negative": _asset_negative(path) if kind == "image" else "",
-        "resources": _asset_resources(path) if kind == "image" else [],
+        "prompt": _asset_prompt(path, cache) if kind == "image" else "",
+        "negative": _asset_negative(path, cache) if kind == "image" else "",
+        "resources": _asset_resources(path, cache) if kind == "image" else [],
     }
+
+
+_ASSETS_CACHE: dict[str, Any] = {"at": 0.0, "key": None, "data": None}
+_ASSETS_CACHE_LOCK = threading.Lock()
+_ASSETS_CACHE_TTL = 20.0
+
+
+def _assets_cache_invalidate() -> None:
+    with _ASSETS_CACHE_LOCK:
+        _ASSETS_CACHE["at"] = 0.0
+        _ASSETS_CACHE["key"] = None
+        _ASSETS_CACHE["data"] = None
 
 
 async def assets_api(request: web.Request) -> web.Response:
@@ -1597,10 +1633,24 @@ async def assets_api(request: web.Request) -> web.Response:
     base = os.path.abspath(os.path.join(root, folder))
     if not _path_inside(root, base) or not os.path.isdir(base):
         base = root
-    items = []
+    now = time.time()
+    bypass = bool(str(request.query.get("_") or "").strip())
+    cache_key = (root, kind, folder, query, limit)
+    if not bypass:
+        with _ASSETS_CACHE_LOCK:
+            cached = _ASSETS_CACHE["data"] if (_ASSETS_CACHE["key"] == cache_key and now - float(_ASSETS_CACHE.get("at") or 0) < _ASSETS_CACHE_TTL) else None
+        if cached is not None:
+            return web.json_response(cached)
+    # Single walk (no PIL/sidecars here): collect light entries, filter, sort,
+    # then enrich ONLY the returned page. Enriching all 4000+ files per
+    # request is what made this endpoint time out.
+    found: list[tuple[str, int, float, str]] = []
     folders = set()
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in {"node_modules", "__pycache__"}]
+        rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
+        if rel_dir != ".":
+            folders.add(rel_dir)
         for fname in filenames:
             if fname.startswith("."):
                 continue
@@ -1610,28 +1660,35 @@ async def assets_api(request: web.Request) -> web.Response:
             full = os.path.join(dirpath, fname)
             rel = os.path.relpath(full, root).replace("\\", "/")
             k = _asset_kind(full)
-            if kind and kind not in (k, k.replace("3d", "3d")) and not (kind == "3d" and k == "3d"):
-                if kind != k:
-                    continue
+            if kind and kind != k:
+                continue
             if query and query not in fname.lower() and query not in rel.lower():
                 continue
-            items.append(_slim_asset(root, full))
-    # collect folder tree (relative to root)
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        rel = os.path.relpath(dirpath, root).replace("\\", "/")
-        if rel != ".":
-            folders.add(rel)
-    items.sort(key=lambda a: (a["mtime"] or 0), reverse=True)
-    return web.json_response({
+            try:
+                stat = os.stat(full)
+                found.append((rel, int(stat.st_size), float(stat.st_mtime), k))
+            except OSError:
+                continue
+    found.sort(key=lambda entry: entry[2], reverse=True)
+    kinds = {"image": 0, "video": 0, "3d": 0}
+    for _, _, _, k in found:
+        if k in kinds:
+            kinds[k] += 1
+    items = [_slim_asset_enriched(root, rel, size, mtime, k) for rel, size, mtime, k in found[:limit]]
+    payload = {
         "success": True,
         "root": root,
         "folder": folder,
-        "items": items[:limit],
-        "total": len(items),
+        "items": items,
+        "total": len(found),
         "folders": sorted(folders),
-        "kinds": {"image": sum(1 for i in items if i["kind"] == "image"), "video": sum(1 for i in items if i["kind"] == "video"), "3d": sum(1 for i in items if i["kind"] == "3d")},
-    })
+        "kinds": kinds,
+    }
+    with _ASSETS_CACHE_LOCK:
+        _ASSETS_CACHE["at"] = now
+        _ASSETS_CACHE["key"] = cache_key
+        _ASSETS_CACHE["data"] = payload
+    return web.json_response(payload)
 
 
 async def asset_thumb_api(request: web.Request) -> web.Response:
@@ -1683,6 +1740,7 @@ async def assets_move_api(request: web.Request) -> web.Response:
     )
     if not ok:
         return web.json_response({"success": False, "error": error}, status=400)
+    _assets_cache_invalidate()
     return web.json_response({"success": True, **data})
 
 
@@ -1694,6 +1752,7 @@ async def assets_delete_api(request: web.Request) -> web.Response:
     ok, error, name = _delete_asset(str(body.get("name") or body.get("relative_path") or ""))
     if not ok:
         return web.json_response({"success": False, "error": error}, status=400)
+    _assets_cache_invalidate()
     return web.json_response({"success": True, "removed": name})
 
 
@@ -1713,6 +1772,8 @@ async def assets_bulk_delete_api(request: web.Request) -> web.Response:
             removed.append(name or rel)
         else:
             failed.append({"name": rel, "error": error})
+    if removed:
+        _assets_cache_invalidate()
     return web.json_response({"success": True, "removed": removed, "failed": failed})
 
 
@@ -1732,6 +1793,8 @@ async def assets_bulk_move_api(request: web.Request) -> web.Response:
             moved.append(data.get("relative_path") or rel)
         else:
             failed.append({"name": rel, "error": error})
+    if moved:
+        _assets_cache_invalidate()
     return web.json_response({"success": True, "moved": moved, "failed": failed})
 
 
