@@ -197,9 +197,9 @@ class GalleryApp {
     this.view = this.prefs.view || "discover";
     this.kind = KINDS.some((item) => item.id === this.prefs.kind) ? this.prefs.kind : "loras";
     this.query = this.prefs.query || "";
-    this.sort = this.prefs.sort || (this.view === "photos" ? PHOTO_SORTS[0] : MODEL_SORTS[0]);
-    if (this.view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
-    if (this.view !== "photos" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
+    this.sort = this.prefs.sort || (this.view === "videos" || this.view === "photos" ? PHOTO_SORTS[0] : MODEL_SORTS[0]);
+    if ((this.view === "photos" || this.view === "videos") && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
+    if (this.view !== "photos" && this.view !== "videos" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
     this.period = this.prefs.period || "AllTime";
     // Fresh installs default to PG only so the Photos tab is never empty
     // and new users start on safe content. PG-13 and up are one click away.
@@ -293,6 +293,7 @@ class GalleryApp {
     for (const [id, label, icon] of [
       ["discover", "Discover", '<circle cx="10" cy="10" r="7"/><path d="m13 7-2 4-4 2 2-4z"/>'],
       ["photos", "Photos", '<path d="M2 5h16v12H2zM5 2h10v3H5z"/><path d="m5 13 3-3 2 2 2-2 3 3"/>'],
+      ["videos", "Videos", '<path d="M7 4l13 8-13 8z"/>'],
       ["local", "Local", '<path d="M2 5h16v13H2zM2 5l3-3h5l2 3"/>'],
       ["favorites", "Favorites", '<path d="m10 2 2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9L7.6 7z"/>'],
       ["assets", "Assets", '<path d="M3 5h5l2 2h7v11H3zM3 9h14"/>'],
@@ -351,7 +352,7 @@ class GalleryApp {
       const forced = this.ensureVideoSort();
       if (!forced) this.persist();
       this.render();
-      if (this.view === "photos") this.loadPhotos(true);
+      if (this.view === "photos" || this.view === "videos") this.loadPhotos(true);
       else if (this.view === "discover") this.loadDiscover(true);
     });
 
@@ -360,7 +361,7 @@ class GalleryApp {
     this.periodSelect.addEventListener("change", () => {
       this.period = this.periodSelect.value;
       this.persist();
-      if (this.view === "photos") this.loadPhotos(true);
+      if (this.view === "photos" || this.view === "videos") this.loadPhotos(true);
     });
 
     this.refreshButton = iconButton("↻", "Refresh", () => this.refresh(true));
@@ -469,7 +470,7 @@ class GalleryApp {
   // ---------------------------------------------------------------- navigation
 
   setView(view) {
-    if (!["discover", "photos", "local", "favorites", "assets", "downloads", "settings"].includes(view)) return;
+    if (!["discover", "photos", "videos", "local", "favorites", "assets", "downloads", "settings"].includes(view)) return;
     // Per-view retained selection (fork parity)
     if (!this.viewSelected) this.viewSelected = {};
     // Per-view search text: switching tabs restores that tab's query instead
@@ -483,6 +484,15 @@ class GalleryApp {
       this.query = this.viewQueries[view] || "";
     }
     if (view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
+    if (view === "videos") {
+      // The Videos tab is Photos locked to video-only: remember what the
+      // Photos tab had so leaving restores it.
+      if (this.view !== "videos" && this._prevPhotoMedia === undefined) this._prevPhotoMedia = this.photoMedia;
+      this.lockVideosTab();
+    } else if (this.view === "videos" && this._prevPhotoMedia !== undefined) {
+      this.photoMedia = this._prevPhotoMedia;
+      delete this._prevPhotoMedia;
+    }
     if (view === "discover" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
     // Fresh view-level status so e.g. Assets counts never leak into Downloads.
     if (view === "downloads") {
@@ -525,7 +535,7 @@ class GalleryApp {
   videoSortRequired() {
     // Civitai only honors types=video with Newest sorts; any other sort
     // silently returns photos, so video-only browsing must use Newest.
-    return this.view === "photos" && this.photoMedia === "video" && this.sort !== "Newest";
+    return (this.view === "photos" || this.view === "videos") && this.photoMedia === "video" && this.sort !== "Newest";
   }
 
   ensureVideoSort() {
@@ -534,6 +544,14 @@ class GalleryApp {
     if (this.sortSelect) this.sortSelect.value = "Newest";
     this.persist();
     return true;
+  }
+
+  lockVideosTab() {
+    if (this.view !== "videos") return;
+    if (this._prevPhotoMedia === undefined) this._prevPhotoMedia = this.photoMedia;
+    this.photoMedia = "video";
+    if (!PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
+    this.ensureVideoSort();
   }
 
   refresh(force = false) {
@@ -545,7 +563,8 @@ class GalleryApp {
       this.ensureLocalData();
       if (force || !this.discoverItems.length) this.loadDiscover(true);
       else this.renderResults();
-    } else if (this.view === "photos") {
+    } else if (this.view === "photos" || this.view === "videos") {
+      if (this.view === "videos") this.lockVideosTab();
       if (force || !this.photoItems.length) this.loadPhotos(true);
       else this.renderResults();
     } else if (this.view === "local") {
@@ -574,11 +593,11 @@ class GalleryApp {
       btn.classList.toggle("active", id === this.kind);
     }
     this.search.hidden = this.view === "downloads" || this.view === "settings";
-    this.sortSelect.hidden = this.view !== "discover" && this.view !== "photos";
+    this.sortSelect.hidden = this.view !== "discover" && this.view !== "photos" && this.view !== "videos";
     // The period also filters Discover searches, so keep its selector visible
     // there too. It used to be Photos-only, which left Discover silently stuck
     // on a persisted narrow period (e.g. Day ends Checkpoint/UNet at ~42).
-    this.periodSelect.hidden = this.view !== "photos" && this.view !== "discover";
+    this.periodSelect.hidden = this.view !== "photos" && this.view !== "discover" && this.view !== "videos";
     this.refreshButton.hidden = this.view === "settings";
     if (this.search.value !== this.query && document.activeElement !== this.search) this.search.value = this.query;
     this.search.placeholder = this.view === "discover"
@@ -589,7 +608,9 @@ class GalleryApp {
           ? "Search favorites"
           : this.view === "assets"
             ? "Search output assets"
-            : "Search Civitai photos";
+            : this.view === "videos"
+              ? "Search Civitai videos"
+              : "Search Civitai photos";
     if (this.sort !== this.sortSelect.value) this.sortSelect.value = this.sort;
     if (this.period !== this.periodSelect.value) this.periodSelect.value = this.period;
     this.updateSortOptions();
@@ -600,8 +621,8 @@ class GalleryApp {
   }
 
   updateSortOptions() {
-    const applicable = this.view === "photos" || this.view === "discover";
-    const options = this.view === "photos" ? PHOTO_SORTS : MODEL_SORTS;
+    const applicable = this.view === "photos" || this.view === "discover" || this.view === "videos";
+    const options = this.view === "discover" ? MODEL_SORTS : PHOTO_SORTS;
     if (applicable && !options.includes(this.sort)) this.sort = options[0];
     const signature = options.join("|");
     if (this.sortSelect.dataset.options !== signature) {
@@ -662,7 +683,8 @@ class GalleryApp {
         }),
       );
       addGroup("Result options", options);
-    } else if (this.view === "photos") {
+    } else if (this.view === "photos" || this.view === "videos") {
+      const videosOnly = this.view === "videos";
       addGroup("Content levels", this.buildLevels());
       addGroup("Base model", this.buildSelect([["", "All base models"], ...this.photoBaseOptions().map((name) => [name, name])], this.photoBase, (value) => {
         this.photoBase = value;
@@ -675,27 +697,35 @@ class GalleryApp {
           this.persist();
           this.renderResults();
         }),
-        this.buildCheckbox("Group videos separately", this.photoGroupVideos, (checked) => {
-          this.photoGroupVideos = checked;
-          this.persist();
-          this.renderResults();
-        }),
-        this.buildCheckbox("Hide videos", this.hideVideos, (checked) => {
-          this.hideVideos = checked;
-          this.persist();
-          this.renderResults();
-        }),
       );
-      options.appendChild(this.buildSelect([["", "All media"], ["video", "Videos only"], ["image", "Photos only"]], this.photoMedia, (value) => {
-        this.photoMedia = value;
-        // "Hide videos" + "Videos only" can never show anything.
-        if (value === "video" && this.hideVideos) this.hideVideos = false;
-        this.ensureVideoSort();
-        this.persist();
-        this.render();
-        if (this.view === "photos") this.loadPhotos(true); else this.renderResults();
-      }));
-      addGroup("Media", options);
+      if (!videosOnly) {
+        options.append(
+          this.buildCheckbox("Group videos separately", this.photoGroupVideos, (checked) => {
+            this.photoGroupVideos = checked;
+            this.persist();
+            this.renderResults();
+          }),
+          this.buildCheckbox("Hide videos", this.hideVideos, (checked) => {
+            this.hideVideos = checked;
+            this.persist();
+            this.renderResults();
+          }),
+        );
+      }
+      if (!videosOnly) {
+        options.appendChild(this.buildSelect([["", "All media"], ["video", "Videos only"], ["image", "Photos only"]], this.photoMedia, (value) => {
+          this.photoMedia = value;
+          // "Hide videos" + "Videos only" can never show anything.
+          if (value === "video" && this.hideVideos) this.hideVideos = false;
+          this.ensureVideoSort();
+          this.persist();
+          this.render();
+          if (this.view === "photos") this.loadPhotos(true); else this.renderResults();
+        }));
+        addGroup("Media", options);
+      } else {
+        addGroup("Options", options);
+      }
       const muted = el("div", "ng-muted-list");
       if (!this.mutedCreators.length) {
         muted.appendChild(el("div", "ng-note", "No muted creators."));
@@ -764,7 +794,7 @@ class GalleryApp {
       if (this.tag) add(`Tag: ${this.tag}`, () => { this.tag = ""; this.persist(); this.render(); this.loadDiscover(true); });
       if (this.hideInstalled) add("Hiding installed", () => { this.hideInstalled = false; this.persist(); this.render(); });
       if (this.hideEarlyAccess) add("Hiding early access", () => { this.hideEarlyAccess = false; this.persist(); this.render(); });
-    } else if (this.view === "photos") {
+    } else if (this.view === "photos" || this.view === "videos") {
       if (this.photoBase) add(`Base: ${this.photoBase}`, () => { this.photoBase = ""; this.render(); });
       if (this.hideVideos) add("Hiding videos", () => { this.hideVideos = false; this.persist(); this.render(); });
     } else if (this.view === "local") {
@@ -782,7 +812,7 @@ class GalleryApp {
     const el = this.results;
     if (!el) return;
     if (el.scrollTop + el.clientHeight < el.scrollHeight - 240) return;
-    if (this.view === "photos") {
+    if (this.view === "photos" || this.view === "videos") {
       if (this.photoCursor && !this.photoLoading) this.loadPhotos(false);
     } else if (this.view === "discover") {
       if (this.discoverCursor && !this.discoverLoading) this.loadDiscover(false);
@@ -804,7 +834,7 @@ class GalleryApp {
     if (this._assetVideoIO) this._assetVideoIO.disconnect(); // drop orphaned offscreen video observations
     this.results.replaceChildren();
     if (this.view === "discover") this.renderModelGrid();
-    else if (this.view === "photos") this.renderPhotoGrid();
+    else if (this.view === "photos" || this.view === "videos") this.renderPhotoGrid();
     else if (this.view === "local") this.renderLocalGrid();
     else if (this.view === "favorites") this.renderFavoriteGrid();
     else if (this.view === "assets") this.renderAssetGrid();
@@ -832,9 +862,9 @@ class GalleryApp {
       this.detail.appendChild(this.emptyDetail("Nothing selected"));
       return;
     }
-    if (this.view === "photos") {
+    if (this.view === "photos" || this.view === "videos") {
       if (this.selected.photo) this.detail.appendChild(this.renderPhotoDetail(this.selected.photo));
-      else this.detail.appendChild(this.emptyDetail("Select a photo"));
+      else this.detail.appendChild(this.emptyDetail(this.view === "videos" ? "Select a video" : "Select a photo"));
       return;
     }
     if (this.view === "assets") {
@@ -1182,7 +1212,8 @@ class GalleryApp {
         }
       }
       this.photoCursor = data?.metadata?.nextCursor || "";
-      this.setStatus(`${this.photoItems.length} photos${this.photoCursor ? " · more available" : ""}`);
+      const unit = (this.view === "videos" || this.photoMedia === "video") ? "videos" : "photos";
+      this.setStatus(`${this.photoItems.length} ${unit}${this.photoCursor ? " · more available" : ""}`);
     } catch (error) {
       this.photoError = String(error?.message || error);
       this.setStatus(`Photo search failed: ${this.photoError}`, true);
