@@ -1055,7 +1055,10 @@ class GalleryApp {
     if (!force && this.localItems[kind]) return;
     if (force) this.localLimit = LOCAL_PAGE_SIZE;
     this.localLoadingKinds.add(kind);
-    const current = kind === this.kind;
+    // Only touch the status line when the user is actually looking at the
+    // local library: background warms otherwise overwrite other tabs'
+    // statuses (e.g. Assets showing a stale "N installed").
+    const current = kind === this.kind && this.view === "local";
     if (current) this.setStatus("Loading installed models…");
     try {
       const data = await getJson(`/illustrious/gallery/local?kind=${encodeURIComponent(kind)}`);
@@ -2482,7 +2485,13 @@ class GalleryApp {
       return video;
     }
     const img = el("img");
-    img.loading = "lazy"; img.alt = ""; img.src = asset.url;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = "";
+    // Grid cards get a small server-rendered thumbnail: the raw files are
+    // often multi-MB PNGs, and decoding dozens of those freezes the tab.
+    // The detail view keeps the full file.
+    img.src = controls ? asset.url : `/illustrious/gallery/asset-thumb?path=${encodeURIComponent(asset.relative_path)}&w=512`;
     img.addEventListener("error", () => img.replaceWith(el("div", "ng-card-placeholder", "?")));
     return img;
   }
@@ -4380,6 +4389,9 @@ function ensureStyle() {
     .ng-card.selected { outline:2px solid #66a8ff; }
     .ng-card-art { position:relative; height:185px; overflow:hidden; background:linear-gradient(145deg,#2c4457,#71576a 55%,#28203d); }
     .ng-card-art img { width:100%; height:100%; object-fit:cover; display:block; }
+    /* Skip offscreen cards entirely: grids can hold thousands of items and
+    decoding every image freezes the tab. Applies to all card grids. */
+    .ng-grid > .ng-card, .ng-photo-grid > .ng-photo-card, .ng-asset-grid > .ng-asset-card { content-visibility:auto; contain-intrinsic-size:220px 320px; }
     .ng-card-placeholder { width:100%; height:100%; display:grid; place-items:center; color:#cbd7e6; font-size:38px; font-weight:750; background:linear-gradient(145deg,#25394b,#4b3a4d); }
     .ng-card-placeholder.ng-stack-thumb { font-size:15px; }
     .ng-resource.ng-resource-row { flex-direction:row; align-items:center; }

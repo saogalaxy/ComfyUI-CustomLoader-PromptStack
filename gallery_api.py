@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import os
 import queue
@@ -1521,6 +1522,41 @@ def _asset_resources(path: str) -> list[dict[str, Any]]:
     return resources[:24]
 
 
+_THUMB_CACHE: dict[tuple[str, int, int, int], bytes] = {}
+_THUMB_CACHE_LOCK = threading.Lock()
+_THUMB_CACHE_MAX = 256
+
+
+def _asset_thumb_bytes(path: str, width: int) -> bytes | None:
+    """Small JPEG thumbnail for grid cards. Full-size outputs (often 10MB+)
+    freeze the browser tab when dozens decode at once; the detail view keeps
+    serving the original file."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    key = (os.path.abspath(path), int(stat.st_mtime), int(stat.st_size), int(width))
+    with _THUMB_CACHE_LOCK:
+        hit = _THUMB_CACHE.get(key)
+        if hit is not None:
+            return hit
+    try:
+        from PIL import Image  # type: ignore
+        with Image.open(path) as im:
+            frame = im.convert("RGB")
+            frame.thumbnail((int(width), int(width)), Image.LANCZOS)
+            buf = io.BytesIO()
+            frame.save(buf, "JPEG", quality=80)
+            data = buf.getvalue()
+    except Exception:
+        return None
+    with _THUMB_CACHE_LOCK:
+        while len(_THUMB_CACHE) >= _THUMB_CACHE_MAX:
+            _THUMB_CACHE.pop(next(iter(_THUMB_CACHE)))
+        _THUMB_CACHE[key] = data
+    return data
+
+
 def _slim_asset(root: str, path: str) -> dict[str, Any]:
     rel = os.path.relpath(path, root).replace("\\", "/")
     try:
@@ -1596,6 +1632,22 @@ async def assets_api(request: web.Request) -> web.Response:
         "folders": sorted(folders),
         "kinds": {"image": sum(1 for i in items if i["kind"] == "image"), "video": sum(1 for i in items if i["kind"] == "video"), "3d": sum(1 for i in items if i["kind"] == "3d")},
     })
+
+
+async def asset_thumb_api(request: web.Request) -> web.Response:
+    root = _assets_root()
+    rel = str(request.query.get("path") or "").replace("\\", "/").lstrip("/")
+    try:
+        width = max(64, min(int(request.query.get("w") or "512"), 1024))
+    except ValueError:
+        width = 512
+    target = os.path.abspath(os.path.join(root, rel))
+    if not _path_inside(root, target) or not os.path.isfile(target):
+        raise web.HTTPNotFound(text="Asset not found")
+    data = await asyncio.to_thread(_asset_thumb_bytes, target, width)
+    if not data:
+        raise web.HTTPNotFound(text="No thumbnail available")
+    return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
 async def assets_file_api(request: web.Request) -> web.Response:
@@ -2285,6 +2337,7 @@ def register_gallery_routes() -> None:
     routes.post("/illustrious/gallery/favorites")(favorites_api)
     routes.get("/illustrious/gallery/assets")(assets_api)
     routes.get("/illustrious/gallery/assets/file")(assets_file_api)
+    routes.get("/illustrious/gallery/asset-thumb")(asset_thumb_api)
     routes.post("/illustrious/gallery/assets/move")(assets_move_api)
     routes.post("/illustrious/gallery/assets/delete")(assets_delete_api)
     routes.post("/illustrious/gallery/assets/bulk-delete")(assets_bulk_delete_api)
