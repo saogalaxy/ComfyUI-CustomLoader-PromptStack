@@ -1,0 +1,1095 @@
+{
+  "id": "3da01ea0-397d-4999-95a0-505e973f53ba",
+  "revision": 0,
+  "last_node_id": 24,
+  "last_link_id": 50,
+  "nodes": [
+    {
+      "id": 3,
+      "type": "CLIPTextEncode",
+      "pos": [
+        3194.5589106842963,
+        -212.77843956803713
+      ],
+      "size": [
+        400,
+        200
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 45
+        },
+        {
+          "label": "Positive",
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": 48
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            6,
+            22
+          ]
+        }
+      ],
+      "title": "Illustrious Positive",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        " full body ,The character stands with her left leg raised and bent at the knee, foot extended forward toward the viewer in a dominant, stepping-forward stance. Her right leg remains grounded but slightly back to support balance. Arms are crossed over the raised thigh, creating a contained, self-contained posture that emphasizes the forward-facing foot as the focal point. "
+      ],
+      "widgets_values_named": {
+        "text": " full body ,The character stands with her left leg raised and bent at the knee, foot extended forward toward the viewer in a dominant, stepping-forward stance. Her right leg remains grounded but slightly back to support balance. Arms are crossed over the raised thigh, creating a contained, self-contained posture that emphasizes the forward-facing foot as the focal point. "
+      }
+    },
+    {
+      "id": 4,
+      "type": "CLIPTextEncode",
+      "pos": [
+        2757.8431647702478,
+        49.584606538304115
+      ],
+      "size": [
+        400,
+        160
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 44
+        },
+        {
+          "label": "Negative",
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": 50
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            7,
+            23
+          ]
+        }
+      ],
+      "title": "Illustrious Negative",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name, monochrome, censored, comic, sketch, (fat, chubby:1.2), long neck, deformed fingers, interlocked fingers, source_furry, source_pony ,2 girls, out of frame ,shiny skin,  (zoom:1.3), (close up:1.3), (cropped:1.4), denim pants  , forest\n"
+      ],
+      "widgets_values_named": {
+        "text": "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name, monochrome, censored, comic, sketch, (fat, chubby:1.2), long neck, deformed fingers, interlocked fingers, source_furry, source_pony ,2 girls, out of frame ,shiny skin,  (zoom:1.3), (close up:1.3), (cropped:1.4), denim pants  , forest\n"
+      }
+    },
+    {
+      "id": 6,
+      "type": "KSampler",
+      "pos": [
+        3710.5574326416277,
+        -232.23247154672276
+      ],
+      "size": [
+        320,
+        300
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 43
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 6
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 7
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            15
+          ]
+        }
+      ],
+      "title": "Illustrious Sampler",
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        394968958389729,
+        "randomize",
+        24,
+        4.5,
+        "euler_ancestral",
+        "normal",
+        1
+      ],
+      "widgets_values_named": {
+        "seed": 394968958389729,
+        "control_after_generate": "randomize",
+        "steps": 24,
+        "cfg": 4.5,
+        "sampler_name": "euler_ancestral",
+        "scheduler": "normal",
+        "denoise": 1
+      }
+    },
+    {
+      "id": 7,
+      "type": "EmptyLatentImage",
+      "pos": [
+        2770.5701015787336,
+        260.49340951701
+      ],
+      "size": [
+        300,
+        120
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": 9
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "title": "Illustrious Size",
+      "properties": {
+        "Node name for S&R": "EmptyLatentImage"
+      },
+      "widgets_values": [
+        768,
+        768,
+        1
+      ],
+      "widgets_values_named": {
+        "width": 768,
+        "height": 768,
+        "batch_size": 1
+      }
+    },
+    {
+      "id": 9,
+      "type": "ResolutionSelector",
+      "pos": [
+        3137.349869569627,
+        281.9116753267272
+      ],
+      "size": [
+        270,
+        150
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "showAdvanced": true,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "links": [
+            9
+          ]
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ResolutionSelector"
+      },
+      "widgets_values": [
+        "1:1 (Square)",
+        1,
+        32
+      ],
+      "widgets_values_named": {
+        "aspect_ratio": "1:1 (Square)",
+        "megapixels": 1,
+        "multiple": 32
+      }
+    },
+    {
+      "id": 12,
+      "type": "VAEDecode",
+      "pos": [
+        4071.928525330883,
+        -230.4355696986364
+      ],
+      "size": [
+        240,
+        80
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 15
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        }
+      ],
+      "title": "Illustrious Decode",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      }
+    },
+    {
+      "id": 13,
+      "type": "VRAMCleanup",
+      "pos": [
+        3939.695163251601,
+        174.12451925077613
+      ],
+      "size": [
+        270,
+        82
+      ],
+      "flags": {
+        "collapsed": true,
+        "pinned": true
+      },
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "shape": 7,
+          "type": "*",
+          "link": 31
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            37
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VRAMCleanup"
+      },
+      "widgets_values": [
+        true,
+        true
+      ],
+      "widgets_values_named": {
+        "offload_model": true,
+        "offload_cache": true
+      }
+    },
+    {
+      "id": 14,
+      "type": "UltralyticsDetectorProvider",
+      "pos": [
+        3504.816488299649,
+        149.10333808606106
+      ],
+      "size": [
+        340,
+        90
+      ],
+      "flags": {
+        "collapsed": true,
+        "pinned": true
+      },
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "BBOX_DETECTOR",
+          "type": "BBOX_DETECTOR",
+          "slot_index": 0,
+          "links": [
+            24
+          ]
+        },
+        {
+          "name": "SEGM_DETECTOR",
+          "type": "SEGM_DETECTOR",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "Face detector (YOLO)",
+      "properties": {
+        "Node name for S&R": "UltralyticsDetectorProvider"
+      },
+      "widgets_values": [
+        "bbox/face_yolov8m.pt"
+      ],
+      "widgets_values_named": {
+        "model_name": "bbox/face_yolov8m.pt"
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 15,
+      "type": "FaceDetailer",
+      "pos": [
+        3511.531623404001,
+        178.26457085532826
+      ],
+      "size": [
+        380,
+        960
+      ],
+      "flags": {
+        "collapsed": true,
+        "pinned": true
+      },
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 19
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 20
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 21
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 22
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 23
+        },
+        {
+          "name": "bbox_detector",
+          "type": "BBOX_DETECTOR",
+          "link": 24
+        },
+        {
+          "name": "sam_model_opt",
+          "shape": 7,
+          "type": "SAM_MODEL",
+          "link": null
+        },
+        {
+          "name": "segm_detector_opt",
+          "shape": 7,
+          "type": "SEGM_DETECTOR",
+          "link": null
+        },
+        {
+          "name": "detailer_hook",
+          "shape": 7,
+          "type": "DETAILER_HOOK",
+          "link": null
+        },
+        {
+          "name": "scheduler_func_opt",
+          "shape": 7,
+          "type": "SCHEDULER_FUNC",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            31
+          ]
+        },
+        {
+          "name": "cropped_refined",
+          "shape": 6,
+          "type": "IMAGE",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "cropped_enhanced_alpha",
+          "shape": 6,
+          "type": "IMAGE",
+          "slot_index": 2,
+          "links": []
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "slot_index": 3,
+          "links": []
+        },
+        {
+          "name": "detailer_pipe",
+          "type": "DETAILER_PIPE",
+          "slot_index": 4,
+          "links": []
+        },
+        {
+          "name": "cnet_images",
+          "shape": 6,
+          "type": "IMAGE",
+          "slot_index": 5,
+          "links": []
+        }
+      ],
+      "title": "Face Detailer",
+      "properties": {
+        "Node name for S&R": "FaceDetailer"
+      },
+      "widgets_values": [
+        512,
+        true,
+        1024,
+        445841626677986,
+        "randomize",
+        16,
+        4.5,
+        "euler_ancestral",
+        "normal",
+        0.4,
+        5,
+        true,
+        true,
+        0.5,
+        10,
+        3,
+        "center-1",
+        0,
+        0.93,
+        0,
+        0.7,
+        "False",
+        10,
+        "",
+        1,
+        false,
+        20,
+        false,
+        false
+      ],
+      "widgets_values_named": {
+        "guide_size": 512,
+        "guide_size_for": true,
+        "max_size": 1024,
+        "seed": 445841626677986,
+        "control_after_generate": "randomize",
+        "steps": 16,
+        "cfg": 4.5,
+        "sampler_name": "euler_ancestral",
+        "scheduler": "normal",
+        "denoise": 0.4,
+        "feather": 5,
+        "noise_mask": true,
+        "force_inpaint": true,
+        "bbox_threshold": 0.5,
+        "bbox_dilation": 10,
+        "bbox_crop_factor": 3,
+        "sam_detection_hint": "center-1",
+        "sam_dilation": 0,
+        "sam_threshold": 0.93,
+        "sam_bbox_expansion": 0,
+        "sam_mask_hint_threshold": 0.7,
+        "sam_mask_hint_use_negative": "False",
+        "drop_size": 10,
+        "wildcard": "",
+        "cycle": 1,
+        "inpaint_model": false,
+        "noise_mask_feather": 20,
+        "tiled_encode": false,
+        "tiled_decode": false
+      },
+      "color": "#a42",
+      "bgcolor": "#631"
+    },
+    {
+      "id": 17,
+      "type": "SaveImageAdvanced",
+      "pos": [
+        3520.7567723557236,
+        241.99001740472798
+      ],
+      "size": [
+        1096.413165295911,
+        1056.3560476113196
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 12,
+      "mode": 0,
+      "showAdvanced": false,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 38
+        },
+        {
+          "label": "Save location",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImageAdvanced"
+      },
+      "widgets_values": [
+        "F:\\Output-Desktop\\ill\\ill",
+        "png",
+        "8-bit",
+        "sRGB",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "F:\\Output-Desktop\\ill\\ill",
+        "format": "png",
+        "format.bit_depth": "8-bit",
+        "format.input_color_space": "sRGB",
+        "format.channels": "auto"
+      }
+    },
+    {
+      "id": 19,
+      "type": "UpscaleModelLoader",
+      "pos": [
+        4184.250133190284,
+        -0.6805605973031561
+      ],
+      "size": [
+        340,
+        60
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "UPSCALE_MODEL",
+          "type": "UPSCALE_MODEL",
+          "links": [
+            36
+          ]
+        }
+      ],
+      "title": "Load Upscale Model (4x-UltraSharp)",
+      "properties": {
+        "Node name for S&R": "UpscaleModelLoader"
+      },
+      "widgets_values": [
+        "4x-UltraSharp.pth"
+      ],
+      "widgets_values_named": {
+        "model_name": "4x-UltraSharp.pth"
+      },
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 20,
+      "type": "ImageUpscaleWithModel",
+      "pos": [
+        4200.117030549012,
+        104.31505243156607
+      ],
+      "size": [
+        300,
+        80
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "upscale_model",
+          "type": "UPSCALE_MODEL",
+          "link": 36
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 37
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            38
+          ]
+        }
+      ],
+      "title": "Upscale Flux Dev 4x",
+      "properties": {
+        "Node name for S&R": "ImageUpscaleWithModel"
+      },
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 24,
+      "type": "IllustriousFullStacker",
+      "pos": [
+        2895.4540816119334,
+        554.4367041924775
+      ],
+      "size": [
+        488,
+        806
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            19,
+            43
+          ]
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "links": [
+            20,
+            44,
+            45
+          ]
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "links": [
+            16,
+            21
+          ]
+        },
+        {
+          "name": "activation",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "links": [
+            48
+          ]
+        },
+        {
+          "name": "neg_prompt",
+          "type": "STRING",
+          "links": [
+            50
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "IllustriousFullStacker"
+      },
+      "widgets_values": [
+        "1xl\\ill\\waiNSFWIllustrious_v120_1390979.safetensors",
+        "[]",
+        "comma",
+        "[]",
+        true,
+        "",
+        ""
+      ],
+      "widgets_values_named": {
+        "ckpt_name": "1xl\\ill\\waiNSFWIllustrious_v120_1390979.safetensors",
+        "lora_stack": "[]",
+        "prompt_separator": "comma",
+        "prompt_stack": "[]",
+        "merge_activation": true,
+        "ill_lora_gallery": "",
+        "ill_preview_panel": ""
+      }
+    }
+  ],
+  "links": [
+    [
+      4,
+      12,
+      0,
+      15,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      3,
+      0,
+      6,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      7,
+      4,
+      0,
+      6,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      7,
+      0,
+      6,
+      3,
+      "LATENT"
+    ],
+    [
+      9,
+      9,
+      0,
+      7,
+      0,
+      "INT"
+    ],
+    [
+      10,
+      9,
+      1,
+      7,
+      1,
+      "INT"
+    ],
+    [
+      15,
+      6,
+      0,
+      12,
+      0,
+      "LATENT"
+    ],
+    [
+      16,
+      24,
+      2,
+      12,
+      1,
+      "VAE"
+    ],
+    [
+      19,
+      24,
+      0,
+      15,
+      1,
+      "MODEL"
+    ],
+    [
+      20,
+      24,
+      1,
+      15,
+      2,
+      "CLIP"
+    ],
+    [
+      21,
+      24,
+      2,
+      15,
+      3,
+      "VAE"
+    ],
+    [
+      22,
+      3,
+      0,
+      15,
+      4,
+      "CONDITIONING"
+    ],
+    [
+      23,
+      4,
+      0,
+      15,
+      5,
+      "CONDITIONING"
+    ],
+    [
+      24,
+      14,
+      0,
+      15,
+      6,
+      "BBOX_DETECTOR"
+    ],
+    [
+      31,
+      15,
+      0,
+      13,
+      0,
+      "IMAGE"
+    ],
+    [
+      36,
+      19,
+      0,
+      20,
+      0,
+      "UPSCALE_MODEL"
+    ],
+    [
+      37,
+      13,
+      0,
+      20,
+      1,
+      "IMAGE"
+    ],
+    [
+      43,
+      24,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      44,
+      24,
+      1,
+      4,
+      0,
+      "CLIP"
+    ],
+    [
+      45,
+      24,
+      1,
+      3,
+      0,
+      "CLIP"
+    ],
+    [
+      48,
+      24,
+      5,
+      3,
+      1,
+      "STRING"
+    ],
+    [
+      50,
+      24,
+      6,
+      4,
+      1,
+      "STRING"
+    ],
+    [
+      38,
+      20,
+      0,
+      17,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "Face Detailer",
+      "bounding": [
+        3435.7258191507326,
+        83.63204468051921,
+        1258.8142842266316,
+        1225.1903610503232
+      ],
+      "color": "#AA8866",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.7821883428944029,
+      "offset": [
+        -2373.3828966441483,
+        -260.25731476596013
+      ]
+    },
+    "frontendVersion": "1.59.15",
+    "linearMode": true,
+    "linearData": {
+      "inputs": [
+        [
+          "3da01ea0-397d-4999-95a0-505e973f53ba:24:ckpt_name",
+          "Checkpoint"
+        ],
+        [
+          "3da01ea0-397d-4999-95a0-505e973f53ba:24:ill_preview_panel",
+          "Checkpoint Preview"
+        ],
+        [
+          "3da01ea0-397d-4999-95a0-505e973f53ba:24:ill_lora_gallery",
+          "Lora + Prompt stack"
+        ],
+        [
+          "3da01ea0-397d-4999-95a0-505e973f53ba:4:text",
+          "text"
+        ],
+        [
+          "3da01ea0-397d-4999-95a0-505e973f53ba:17:filename_prefix",
+          "Save location"
+        ]
+      ],
+      "outputs": [
+        "17"
+      ]
+    }
+  },
+  "extensions": {
+    "seed_widgets": {
+      "6": 0,
+      "15": 3
+    }
+  },
+  "version": 0.4
+}

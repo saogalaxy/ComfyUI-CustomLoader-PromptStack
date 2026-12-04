@@ -28,12 +28,15 @@ The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecar
 
 ## Example workflows
 
+> **New here? Start with `00_illustrious_app_mode.json`.** It is the full image-generation workflow: Full Stacker (pick any SDXL-family checkpoint, e.g. Illustrious/Pony/NoobAI) → sampler → FaceDetailer → 4x upscale → save. Load it from the Workflows tab, choose your checkpoint on the node, type a prompt, and queue — no wiring needed. Everything else below builds up to it piece by piece.
+
 `example_workflows/` walks from single nodes up to the all-in-one stacker. Every file is validated against a live backend and carries its **App Mode control order** (checkpoint → LoRA → prompt → save location): open one and hit *Enter app mode* — the controls come ticked and ordered, ready to run.
 
 ![Full stacker in App Mode](img/example-06-full-stacker-app.png)
 
 | File | What it shows |
 |---|---|
+| `00_illustrious_app_mode.json` | **Start here.** Complete SDXL image gen: Full Stacker → sampler → FaceDetailer → 4x upscale → save. |
 | `01_checkpoint_loader_basic.json` | Checkpoint loader with preview + info panel, straight into sampler → decode → save. |
 | `02_lora_loader_basic.json` | One LoRA with strengths + trigger text; `activation` concatenated into the positive. |
 | `03_lora_gallery_basic.json` | LoRA Gallery stack node feeding model/clip/activation. |
