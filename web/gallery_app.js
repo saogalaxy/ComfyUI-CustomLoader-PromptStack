@@ -2513,6 +2513,7 @@ class GalleryApp {
       button("Download", () => { const a = document.createElement("a"); a.href = asset.download_url; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); }, "ng-button"),
     );
     if (asset.prompt) actions.appendChild(button("Use prompt", () => this.useAssetPrompt(asset), "ng-primary"));
+    actions.appendChild(button("Copy post kit", () => this.copyAssetPostKit(asset), "ng-button"));
     wrap.appendChild(actions);
 
     if (asset.prompt) { const block = el("div", "ng-prompt-block"); block.append(el("h3", "", "Prompt"), el("pre", "ng-prompt", asset.prompt)); wrap.appendChild(block); }
@@ -2599,6 +2600,46 @@ class GalleryApp {
   reuseAsset(asset) {
     if (asset.prompt) this.useAssetPrompt(asset);
     this.setStatus(`Reusing ${asset.name}: prompt${asset.prompt ? " added" : " copied"}; reference the asset in your workflow.`);
+  }
+
+  async copyAssetPostKit(asset) {
+    // Civitai has no upload API, so posting stays manual — but everything the
+    // post form does NOT autofill (prompt, negative, exact resources) is
+    // packaged here. Upload the file on Civitai first (sampler/seed/steps
+    // fill themselves in), then paste this and + Resource each link below.
+    const lines = [];
+    if (asset.prompt) lines.push("Prompt:", String(asset.prompt).trim(), "");
+    if (asset.negative) lines.push("Negative prompt:", String(asset.negative).trim(), "");
+    const usable = (asset.resources || []).filter((r) => String(r.type || "").toLowerCase() !== "prompt");
+    if (usable.length) {
+      lines.push("Resources:");
+      for (const resource of usable) {
+        const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : "resource";
+        const matched = this.findLocalResource({ ...resource, name: label });
+        const modelId = String(matched?.model_id || resource.modelId || "");
+        const versionId = String(matched?.version_id || resource.modelVersionId || "");
+        const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : ""].filter(Boolean).join(" · ");
+        const head = `- ${label}${meta ? ` (${meta})` : ""}`;
+        if (modelId) lines.push(`${head}\n  https://civitai.com/models/${modelId}${versionId ? `?modelVersionId=${versionId}` : ""}`);
+        else lines.push(`${head} — local file, add manually on Civitai`);
+      }
+    }
+    const text = lines.join("\n").trim();
+    if (!text) {
+      this.setStatus("Nothing to copy yet", true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      try { document.execCommand("copy"); } catch (_) { /* clipboard unavailable */ }
+      area.remove();
+    }
+    this.setStatus("Post kit copied — paste prompt, then + Resource each link on Civitai");
   }
 
   // "fit the stackers" — clicking a generation resource re-adds it.
