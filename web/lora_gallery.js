@@ -70,6 +70,8 @@ function ensureStyle() {
     .ill-launcher-strength { display:grid; grid-template-columns:auto minmax(30px,1fr) 56px; align-items:center; gap:3px; color:#9aa2ad; font-size:9px; }
     .ill-launcher-strength input[type="range"] { width:100%; min-width:0; accent-color:#5aa9ff; }
     .ill-launcher-strength input[type="number"] { width:54px; min-width:0; padding:1px 2px; font-size:10px; }
+    .ill-launcher-slider { display:flex; flex-direction:column; min-width:0; }
+    .ill-launcher-slider-val { font-size:10px; font-weight:600; color:#cfe3ff; text-align:center; line-height:1.4; font-variant-numeric:tabular-nums; }
     .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; justify-self:end; white-space:nowrap; }
 .ill-launcher-order { display:flex; flex-direction:column; gap:2px; align-items:center; justify-content:center; }
 .ill-launcher-move { padding:0 5px !important; font-size:9px !important; line-height:1.4 !important; min-width:20px; }
@@ -784,28 +786,37 @@ function compactStrength(label, value, onChange) {
   wrap.className = "ill-launcher-strength";
   const caption = document.createElement("span");
   caption.textContent = label;
+  const sliderWrap = document.createElement("span");
+  sliderWrap.className = "ill-launcher-slider";
+  const bubble = document.createElement("span");
+  bubble.className = "ill-launcher-slider-val";
+  bubble.setAttribute("aria-hidden", "true");
   const range = document.createElement("input");
   range.type = "range";
-  range.min = "-2";
-  range.max = "2";
-  range.step = "0.05";
+  range.min = "-10";
+  range.max = "10";
+  range.step = "0.5";
   range.value = Number.isFinite(Number(value)) ? String(value) : "1";
   const number = document.createElement("input");
   number.type = "number";
   number.min = "-10";
   number.max = "10";
-  number.step = "0.05";
+  number.step = "0.5";
   number.value = range.value;
+  const fmt = (next) => (next === 0 ? "0" : String(next));
   const update = (raw) => {
     const next = Number(raw);
     if (!Number.isFinite(next)) return;
+    bubble.textContent = fmt(next);
     number.value = String(next);
-    range.value = String(Math.max(-2, Math.min(2, next)));
+    range.value = String(Math.max(-10, Math.min(10, next)));
     onChange(next);
   };
   range.addEventListener("input", () => update(range.value));
   number.addEventListener("change", () => update(number.value));
-  wrap.append(caption, range, number);
+  bubble.textContent = fmt(Number(range.value));
+  sliderWrap.append(bubble, range);
+  wrap.append(caption, sliderWrap, number);
   return wrap;
 }
 
