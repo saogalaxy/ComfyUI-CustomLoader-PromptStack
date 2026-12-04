@@ -475,7 +475,7 @@ class GalleryApp {
       const counts = this.downloadCounts();
       this.setStatus(`${counts.active} active · ${counts.finished} finished · ${this.downloadItems.length} total`);
     } else if (view === "assets") {
-      this.setStatus(this.assets.length ? `${this.assets.length} assets` : "Loading output assets…");
+      this.setStatus(this.assets.length ? `${this.assets.length} assets` : "Searching local files…");
     }
     this.persist();
     this.render();
@@ -2282,7 +2282,10 @@ class GalleryApp {
   async loadAssets(force = false) {
     if (this.assetLoading) return;
     this.assetLoading = true;
-    this.setStatus("Loading output assets…");
+    this.setStatus("Searching local files…");
+    // Paint the loading state immediately: without this the grid keeps
+    // showing the stale "no assets" empty state for the whole first scan.
+    this.renderResults();
     try {
       const params = new URLSearchParams({ kind: this.assetKind || "", folder: this.assetFolder || "", query: this.query.trim(), limit: "800" });
       const data = await getJson(`/illustrious/gallery/assets?${params.toString()}`);
