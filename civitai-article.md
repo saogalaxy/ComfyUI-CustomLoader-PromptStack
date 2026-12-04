@@ -40,9 +40,9 @@ It reads the sidecars you already have (`model.json`, `.api_info.json`, `.cm-inf
 
 ## 2. Outputs Ready to Post on Civitai
 
-Everything you generate keeps ComfyUI's embedded generation data (prompt, sampler, seed, and the models in the graph). Upload the image to Civitai and it auto-fills the prompt fields and detects which resources were used — no retyping prompts, no guessing which version you ran.
+Everything you generate keeps ComfyUI's embedded generation data — upload the image and Civitai auto-fills the prompt, negative prompt, sampler, steps, seed, and guidance, and tags the ComfyUI tool for you. No retyping.
 
-And because the library records the exact Civitai model + version match for your files, you always know which checkpoint and LoRAs to credit and tag on the post. Trigger words travel with each LoRA through the `activation` output, so anyone remixing your workflow (or you, next month) reproduces the same look.
+Resources (the checkpoint and LoRAs used) are a separate story: Civitai only auto-detects those when the file hashes match stock uploads, so merged or renamed local models always need the manual **+ Resource** button. That's where the library earns its keep — every local file carries its exact Civitai model + version match (sidecars plus hash-match records), so you link the right resources in seconds instead of hunting filenames. Trigger words travel with each LoRA through the `activation` output, so anyone remixing your workflow (or you, next month) reproduces the same look.
 
 ---
 
