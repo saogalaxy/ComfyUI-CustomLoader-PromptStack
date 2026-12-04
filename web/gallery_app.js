@@ -2524,23 +2524,44 @@ class GalleryApp {
       const block = el("div", "ng-prompt-block");
       block.appendChild(el("h3", "", "Generation resources"));
       const list = el("div", "ng-resource-list");
+      let needsLocalIndex = false;
       for (const resource of asset.resources) {
         // show the file name, not a raw output-relative path; same row
         // style as the Discover/Photos resource lists.
         const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : (resource.modelVersionId || resource.modelId || "resource");
         const matched = this.findLocalResource({ ...resource, name: label });
+        if (!matched) needsLocalIndex = true;
         const row = el("button", "ng-resource ng-resource-click ng-resource-row", "");
         row.type = "button";
         row.title = `Add ${label} to a stacker${matched ? " (installed)" : ""}`;
         const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : "", resource.modelVersionId ? `v${resource.modelVersionId}` : "", resource.modelId ? `m${resource.modelId}` : ""].filter(Boolean).join(" · ");
         const bodyR = el("div", "ng-resource-row-body");
         bodyR.append(el("span", "", label), el("small", "", meta));
-        row.append(this.resThumb(label, matched?.preview_url), bodyR, el("span", "ng-resource-link", "→ Stack"));
+        row.append(this.resThumb(label, matched?.preview_url), bodyR);
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "ng-resource-copy";
+        copyBtn.textContent = "⧉";
+        copyBtn.title = "Copy for Civitai post";
+        copyBtn.setAttribute("aria-label", `Copy ${label} for Civitai post`);
+        copyBtn.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          const ok = await this.copyText(this.postKitResourceLine(resource, label, this.findLocalResource({ ...resource, name: label })));
+          this.setStatus(ok ? "Resource copied for Civitai post" : "Copy failed", !ok);
+        });
+        row.append(copyBtn, el("span", "ng-resource-link", "→ Stack"));
         row.addEventListener("click", () => this.addAssetResourceToStack({ ...resource, name: label }));
         list.appendChild(row);
       }
       block.appendChild(list);
       wrap.appendChild(block);
+      // Local index may still be warming when the detail first paints (rows
+      // then show placeholders). Repaint once it lands so thumbnails appear.
+      if (needsLocalIndex) {
+        this.ensureAllLocal().then(() => {
+          if (this.selected.asset && this.selected.asset.relative_path === asset.relative_path) this.renderDetail();
+        }).catch(() => {});
+      }
     }
 
     const manage = el("div", "ng-download-box");
@@ -2602,6 +2623,34 @@ class GalleryApp {
     this.setStatus(`Reusing ${asset.name}: prompt${asset.prompt ? " added" : " copied"}; reference the asset in your workflow.`);
   }
 
+  postKitResourceLine(resource, label, matched) {
+    const modelId = String(matched?.model_id || resource.modelId || "");
+    const versionId = String(matched?.version_id || resource.modelVersionId || "");
+    const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : ""].filter(Boolean).join(" · ");
+    const head = `- ${label}${meta ? ` (${meta})` : ""}`;
+    if (modelId) return `${head}\n  https://civitai.com/models/${modelId}${versionId ? `?modelVersionId=${versionId}` : ""}`;
+    return `${head} — local file, add manually on Civitai`;
+  }
+
+  async copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand("copy");
+        area.remove();
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
   async copyAssetPostKit(asset) {
     // Civitai has no upload API, so posting stays manual — but everything the
     // post form does NOT autofill (prompt, negative, exact resources) is
@@ -2615,13 +2664,7 @@ class GalleryApp {
       lines.push("Resources:");
       for (const resource of usable) {
         const label = resource.name ? String(resource.name).split(/[/\\]/).pop() : "resource";
-        const matched = this.findLocalResource({ ...resource, name: label });
-        const modelId = String(matched?.model_id || resource.modelId || "");
-        const versionId = String(matched?.version_id || resource.modelVersionId || "");
-        const meta = [resource.type, resource.weight != null ? `weight ${resource.weight}` : "", matched ? "installed" : ""].filter(Boolean).join(" · ");
-        const head = `- ${label}${meta ? ` (${meta})` : ""}`;
-        if (modelId) lines.push(`${head}\n  https://civitai.com/models/${modelId}${versionId ? `?modelVersionId=${versionId}` : ""}`);
-        else lines.push(`${head} — local file, add manually on Civitai`);
+        lines.push(this.postKitResourceLine(resource, label, this.findLocalResource({ ...resource, name: label })));
       }
     }
     const text = lines.join("\n").trim();
@@ -2629,17 +2672,8 @@ class GalleryApp {
       this.setStatus("Nothing to copy yet", true);
       return;
     }
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch (_) {
-      const area = document.createElement("textarea");
-      area.value = text;
-      document.body.appendChild(area);
-      area.select();
-      try { document.execCommand("copy"); } catch (_) { /* clipboard unavailable */ }
-      area.remove();
-    }
-    this.setStatus("Post kit copied — paste prompt, then + Resource each link on Civitai");
+    const ok = await this.copyText(text);
+    this.setStatus(ok ? "Post kit copied — paste prompt, then + Resource each link on Civitai" : "Copy failed", !ok);
   }
 
   // "fit the stackers" — clicking a generation resource re-adds it.
@@ -4351,6 +4385,8 @@ function ensureStyle() {
     .ng-resource.ng-resource-row { flex-direction:row; align-items:center; }
     .ng-resource-row-body { flex:1 1 auto; display:flex; flex-direction:column; gap:2px; min-width:0; }
     .ng-resource-row-body span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ng-resource-copy { flex:0 0 auto; padding:2px 7px; font-size:11px; border:1px solid #3a4452; border-radius:5px; background:#232a34; color:#cfe0ff; cursor:pointer; }
+    .ng-resource-copy:hover { border-color:#5aa9ff; color:#fff; }
     .ng-badge { position:absolute; top:8px; left:8px; padding:4px 7px; border-radius:5px; background:#151a20e8; color:#d7e7fa; font-size:9px; font-weight:700; max-width:70%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .ng-installed { position:absolute; top:8px; right:8px; padding:4px 7px; border-radius:5px; background:#129666; color:#fff; font-size:9px; font-weight:700; }
     .ng-card-art .ng-star + .ng-installed { display:none; }
