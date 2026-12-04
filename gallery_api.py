@@ -1647,7 +1647,18 @@ async def assets_api(request: web.Request) -> web.Response:
     found: list[tuple[str, int, float, str]] = []
     folders = set()
     for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in {"node_modules", "__pycache__"}]
+        pruned = []
+        for d in dirnames:
+            if d.startswith(".") or d in {"node_modules", "__pycache__"}:
+                continue
+            # Don't treat source checkouts as outputs: skip folders that are
+            # themselves the root of a git repo (e.g. a dev clone living
+            # inside the output directory whose screenshots would otherwise
+            # show up as assets).
+            if os.path.isdir(os.path.join(dirpath, d, ".git")):
+                continue
+            pruned.append(d)
+        dirnames[:] = pruned
         rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
         if rel_dir != ".":
             folders.add(rel_dir)
