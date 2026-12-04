@@ -72,6 +72,10 @@ function ensureStyle() {
     .ill-launcher-strength input[type="number"] { width:54px; min-width:0; padding:1px 2px; font-size:10px; }
     .ill-launcher-slider { display:flex; flex-direction:column; min-width:0; }
     .ill-launcher-slider-val { font-size:10px; font-weight:600; color:#cfe3ff; text-align:center; line-height:1.4; font-variant-numeric:tabular-nums; }
+    .ill-launcher-strength-block { display:flex; flex-direction:column; min-width:0; }
+    .ill-launcher-syncbar { display:flex; gap:4px; margin-bottom:2px; }
+    .ill-mini-toggle { padding:1px 7px; font-size:9px; border:1px solid #3a4452; border-radius:4px; background:#1d222a; color:#cfe0ff; cursor:pointer; }
+    .ill-mini-toggle[aria-pressed="true"] { border-color:#5aa9ff; color:#fff; }
     .ill-launcher-remove { padding:2px 5px !important; color:#ffaaaa !important; justify-self:end; white-space:nowrap; }
 .ill-launcher-order { display:flex; flex-direction:column; gap:2px; align-items:center; justify-content:center; }
 .ill-launcher-move { padding:0 5px !important; font-size:9px !important; line-height:1.4 !important; min-width:20px; }
@@ -205,6 +209,7 @@ function readStack(node) {
       strength_model: Number(item.strength_model ?? 1),
       strength_clip: Number(item.strength_clip ?? item.strength_model ?? 1),
       on: item.on !== false,
+      locked: Boolean(item.locked),
       trigger: item.trigger || "",
       preset: item.preset || "default",
       trigger_loaded: Boolean(item.trigger_loaded),
@@ -552,17 +557,60 @@ function renderLauncherStack(node) {
     name.textContent = item.name.split("/").pop().replace(/\.safetensors$/i, "");
     const controls = document.createElement("div");
     controls.className = "ill-launcher-strengths";
-    controls.append(
-      compactStrength("model", item.strength_model, (value) => {
-        item.strength_model = value;
-        commit(node);
-      }),
-      compactStrength("clip", item.strength_clip, (value) => {
+    const modelCtl = compactStrength("model", item.strength_model, (value) => {
+      item.strength_model = value;
+      if (item.locked && item.strength_clip !== value) {
         item.strength_clip = value;
-        commit(node);
-      })
-    );
-    body.append(name, controls);
+        clipCtl.set(value);
+      }
+      commit(node);
+    });
+    const clipCtl = compactStrength("clip", item.strength_clip, (value) => {
+      item.strength_clip = value;
+      if (item.locked && item.strength_model !== value) {
+        item.strength_model = value;
+        modelCtl.set(value);
+      }
+      commit(node);
+    });
+    controls.append(modelCtl, clipCtl);
+    const syncbar = document.createElement("div");
+    syncbar.className = "ill-launcher-syncbar";
+    const lockBtn = document.createElement("button");
+    lockBtn.type = "button";
+    lockBtn.className = "ill-mini-toggle";
+    const paintLock = () => {
+      lockBtn.textContent = item.locked ? "🔒 Locked" : "🔓 Lock";
+      lockBtn.title = item.locked ? "Clip follows model — click to unlock" : "Lock clip to model strength — click to lock";
+      lockBtn.setAttribute("aria-pressed", item.locked ? "true" : "false");
+    };
+    paintLock();
+    lockBtn.addEventListener("click", () => {
+      item.locked = !item.locked;
+      if (item.locked && item.strength_clip !== item.strength_model) {
+        item.strength_clip = item.strength_model;
+        clipCtl.set(item.strength_clip);
+      }
+      commit(node);
+      paintLock();
+    });
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "ill-mini-toggle";
+    resetBtn.textContent = "Reset";
+    resetBtn.title = "Reset model and clip to 1";
+    resetBtn.addEventListener("click", () => {
+      item.strength_model = 1;
+      item.strength_clip = 1;
+      modelCtl.set(1);
+      clipCtl.set(1);
+      commit(node);
+    });
+    syncbar.append(lockBtn, resetBtn);
+    const strengthBlock = document.createElement("div");
+    strengthBlock.className = "ill-launcher-strength-block";
+    strengthBlock.append(syncbar, controls);
+    body.append(name, strengthBlock);
     const remove = actionButton("×", () => {
       node.__illStack.splice(index, 1);
       commit(node);
@@ -795,28 +843,43 @@ function compactStrength(label, value, onChange) {
   range.type = "range";
   range.min = "-10";
   range.max = "10";
-  range.step = "0.5";
+  range.step = "0.1";
   range.value = Number.isFinite(Number(value)) ? String(value) : "1";
   const number = document.createElement("input");
   number.type = "number";
   number.min = "-10";
   number.max = "10";
-  number.step = "0.5";
+  number.step = "0.1";
   number.value = range.value;
-  const fmt = (next) => (next === 0 ? "0" : String(next));
-  const update = (raw) => {
+  // Quantize to 0.1 so slider float dust (e.g. 0.30000000000000004) never
+  // lands in the saved workflow.
+  const clean = (raw) => {
     const next = Number(raw);
-    if (!Number.isFinite(next)) return;
-    bubble.textContent = fmt(next);
+    if (!Number.isFinite(next)) return null;
+    return Math.round(next * 10) / 10;
+  };
+  const paint = (next) => {
+    bubble.textContent = next === 0 ? "0" : String(next);
     number.value = String(next);
     range.value = String(Math.max(-10, Math.min(10, next)));
+  };
+  const update = (raw) => {
+    const next = clean(raw);
+    if (next === null) return;
+    paint(next);
     onChange(next);
   };
   range.addEventListener("input", () => update(range.value));
   number.addEventListener("change", () => update(number.value));
-  bubble.textContent = fmt(Number(range.value));
+  const initial = clean(range.value);
+  paint(initial === null ? 1 : initial);
   sliderWrap.append(bubble, range);
   wrap.append(caption, sliderWrap, number);
+  // UI-only sync (no onChange): the caller writes the model value first.
+  wrap.set = (raw) => {
+    const next = clean(raw);
+    if (next !== null) paint(next);
+  };
   return wrap;
 }
 
