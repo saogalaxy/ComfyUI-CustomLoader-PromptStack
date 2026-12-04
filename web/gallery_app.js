@@ -105,6 +105,9 @@ function normalizeName(value) {
 
 function clampLevels(levels) {
   const set = new Set((Array.isArray(levels) ? levels : []).map(Number).filter((bit) => LEVELS.some((level) => level.bit === bit)));
+  // Never allow an empty selection: with nothing checked the Photos grid
+  // (and its empty-state) would hide every rated photo. Fall back to PG.
+  if (!set.size) return [1];
   return LEVELS.filter((level) => set.has(level.bit)).map((level) => level.bit);
 }
 
@@ -196,7 +199,9 @@ class GalleryApp {
     if (this.view === "photos" && !PHOTO_SORTS.includes(this.sort)) this.sort = PHOTO_SORTS[0];
     if (this.view !== "photos" && !MODEL_SORTS.includes(this.sort)) this.sort = MODEL_SORTS[0];
     this.period = this.prefs.period || "AllTime";
-    this.levels = clampLevels(this.prefs.levels || [1, 2]);
+    // Fresh installs default to PG only so the Photos tab is never empty
+    // and new users start on safe content. PG-13 and up are one click away.
+    this.levels = clampLevels(this.prefs.levels || [1]);
     this.hideInstalled = Boolean(this.prefs.hideInstalled);
     this.hideEarlyAccess = Boolean(this.prefs.hideEarlyAccess);
     this.hideVideos = Boolean(this.prefs.hideVideos);
