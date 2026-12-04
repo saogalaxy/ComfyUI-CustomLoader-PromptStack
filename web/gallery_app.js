@@ -781,6 +781,7 @@ class GalleryApp {
 
   renderResults() {
     const savedScroll = this.results.scrollTop; // preserve scroll on background refresh
+    if (this._assetVideoIO) this._assetVideoIO.disconnect(); // drop orphaned offscreen video observations
     this.results.replaceChildren();
     if (this.view === "discover") this.renderModelGrid();
     else if (this.view === "photos") this.renderPhotoGrid();
@@ -2476,16 +2477,23 @@ class GalleryApp {
     }
     if (kind === "video") {
       const video = document.createElement("video");
-      video.src = asset.url;
       video.muted = !controls;
       video.loop = true;
       video.playsInline = true;
-      // "none", not "metadata": hundreds of video cards each opening its
-      // own stream jams the browser connection pool and stalls the whole
-      // tab. The file loads on hover-play / detail view instead.
-      video.preload = "none";
-      if (controls) video.controls = true;
-      else { video.addEventListener("mouseenter", () => video.play().catch(() => {})); video.addEventListener("mouseleave", () => { video.pause(); video.currentTime = 0; }); }
+      video.preload = "metadata";
+      if (controls) {
+        video.src = asset.url;
+        video.controls = true;
+      } else {
+        // Defer the stream until the card nears the viewport: 278 cards each
+        // opening a connection at paint time jams the pool and stalls the
+        // whole tab. Thumbnails then appear as you scroll, with no pop-in
+        // on hover.
+        video.dataset.src = asset.url;
+        this.observeAssetVideo(video);
+        video.addEventListener("mouseenter", () => video.play().catch(() => {}));
+        video.addEventListener("mouseleave", () => { video.pause(); video.currentTime = 0; });
+      }
       return video;
     }
     const img = el("img");
@@ -2498,6 +2506,26 @@ class GalleryApp {
     img.src = controls ? asset.url : `/illustrious/gallery/asset-thumb?path=${encodeURIComponent(asset.relative_path)}&w=512`;
     img.addEventListener("error", () => img.replaceWith(el("div", "ng-card-placeholder", "?")));
     return img;
+  }
+
+  observeAssetVideo(video) {
+    if (!video || video.src) return;
+    try {
+      if (!this._assetVideoIO) {
+        this._assetVideoIO = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            const target = entry.target;
+            if (entry.isIntersecting && target.dataset.src && !target.src) {
+              target.src = target.dataset.src;
+              this._assetVideoIO.unobserve(target);
+            }
+          }
+        }, { rootMargin: "600px" });
+      }
+      this._assetVideoIO.observe(video);
+    } catch (_) {
+      if (!video.src && video.dataset.src) video.src = video.dataset.src;
+    }
   }
 
   applyAssetViewerMode() {
