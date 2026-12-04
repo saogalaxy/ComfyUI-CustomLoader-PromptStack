@@ -30,6 +30,21 @@ The LoRA Gallery reads Civitai tags and trained words from model `.json` sidecar
 
 > **New here? Start with `00_illustrious_app_mode.json`.** It is the full image-generation workflow: Full Stacker (pick any SDXL-family checkpoint, e.g. Illustrious/Pony/NoobAI) → sampler → FaceDetailer → 4x upscale → save. Load it from the Workflows tab, choose your checkpoint on the node, type a prompt, and queue — no wiring needed. Everything else below builds up to it piece by piece.
 
+### First-run checklist for `00` (FaceDetailer + upscaler)
+
+The starter workflow needs two extra pieces beyond this pack. Install once, then it just runs.
+
+| What | Get it | Put it in (inside your ComfyUI install) |
+|---|---|---|
+| **ComfyUI Impact Pack** (provides the FaceDetailer nodes) | ComfyUI Manager → Custom Nodes → install `ComfyUI-Impact-Pack`, then restart | `custom_nodes/` (via Manager, nothing manual) |
+| **Face detector** `face_yolov8m.pt` | [Bingsu/adetailer `face_yolov8m.pt`](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt) | `models/ultralytics/bbox/face_yolov8m.pt` |
+| **Upscaler** `4x-UltraSharp.pth` | [Kim2091/UltraSharp `4x-UltraSharp.pth`](https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.pth) | `models/upscale_models/4x-UltraSharp.pth` |
+
+Notes:
+- The Impact Pack downloads a missing face detector automatically on first run if you have internet — the manual link above is the fallback (or for offline machines).
+- The workflow was built with an Illustrious (SDXL-family) checkpoint, but any SD1.5/SDXL/Pony/Illustrious checkpoint loads in the Full Stacker's checkpoint picker.
+- If a node shows red after loading, you are almost certainly missing the Impact Pack — install it, restart ComfyUI, reload the workflow.
+
 `example_workflows/` walks from single nodes up to the all-in-one stacker. Every file is validated against a live backend and carries its **App Mode control order** (checkpoint → LoRA → prompt → save location): open one and hit *Enter app mode* — the controls come ticked and ordered, ready to run.
 
 ![Full stacker in App Mode](img/example-06-full-stacker-app.png)
