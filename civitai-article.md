@@ -38,19 +38,27 @@ It reads the sidecars you already have (`model.json`, `.api_info.json`, `.cm-inf
 
 ---
 
-## 2. LoRAs That Keep Their Trigger Words Attached
+## 2. Outputs Ready to Post on Civitai
+
+Everything you generate keeps ComfyUI's embedded generation data (prompt, sampler, seed, and the models in the graph). Upload the image to Civitai and it auto-fills the prompt fields and detects which resources were used — no retyping prompts, no guessing which version you ran.
+
+And because the library records the exact Civitai model + version match for your files, you always know which checkpoint and LoRAs to credit and tag on the post. Trigger words travel with each LoRA through the `activation` output, so anyone remixing your workflow (or you, next month) reproduces the same look.
+
+---
+
+## 3. LoRAs That Keep Their Trigger Words Attached
 
 Each stacked LoRA keeps its own model/clip strength, trigger preset, and activation text right on the node, with per-row enable toggles, reorder arrows, a clip-lock switch (strengths move together), and 0.1-step sliders with a live readout above each one. The `activation` output joins the active stack automatically, so your sampler always receives the words the LoRA was trained on.
 
 ---
 
-## 3. A Saved-Prompt Library with Pos/Neg Routing
+## 4. A Saved-Prompt Library with Pos/Neg Routing
 
 The Prompt Stacker is a grouped, tagged, searchable prompt library stored in your ComfyUI user folder. Stack entries on any node, edit them inline, and save edits back. Each entry routes **pos** or **neg** with one click, feeding the `prompt` and `neg_prompt` outputs. Enable merge to prepend your LoRA triggers into `prompt` automatically using your chosen separator (comma, newline, or space) — no Concat nodes required.
 
 ---
 
-## 4. One Node to Run It All: The Full Stack
+## 5. One Node to Run It All: The Full Stack
 
 **Full Stack (Checkpoint + LoRA + Prompt)** replaces the classic three-node chain. It loads the checkpoint (with a compact preview card and expandable info on top), applies the live LoRA stack, and joins the saved prompt stack — outputting `model`, `clip`, `vae`, `activation`, `info`, `prompt`, and `neg_prompt`.
 
@@ -67,7 +75,7 @@ For modular graphs, the pack also includes dedicated nodes:
 
 ---
 
-## 5. Start Here: The 00 App-Mode Workflow (SDXL Image Generation)
+## 6. Start Here: The 00 App-Mode Workflow (SDXL Image Generation)
 
 `example_workflows/` ships nine copy-paste workflows, from single nodes up to the full stack — and they open in the Workflows tab under this pack's name, ready to load with one click. **Start with `00_illustrious_app_mode.json`**: the complete SDXL image pipeline (Full Stacker → sampler → FaceDetailer → 4x upscale → save). Pick any SDXL-family checkpoint on the node (Illustrious, Pony, NoobAI…), type a prompt, queue — no wiring needed.
 
@@ -83,6 +91,6 @@ The Impact Pack downloads a missing face detector automatically on first run if 
 
 ---
 
-## 6. Built Around Illustrious, Open to Everything
+## 7. Built Around Illustrious, Open to Everything
 
 Trigger-word handling follows Illustrious sidecar conventions (`activation_text`, `trained_words`), and the example stack uses Illustrious-family checkpoints — but any model ComfyUI loads works, sidecars or not. Models without metadata simply load normally.
