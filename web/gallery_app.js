@@ -217,6 +217,13 @@ class GalleryApp {
     this.localBase = this.prefs.localBase || "";
     this.localTag = this.prefs.localTag || "";
     this.localFolder = this.prefs.localFolder || "";
+    // Folder selection is remembered per asset kind: a LoRA folder (e.g.
+    // "characters/...") must not stick when switching to Checkpoints, where
+    // it would filter the whole grid out.
+    this.localFolders = (this.prefs.localFolders && typeof this.prefs.localFolders === "object") ? { ...this.prefs.localFolders } : {};
+    if (typeof this.prefs.localFolder === "string" && this.prefs.localFolder && !this.localFolders[this.kind]) {
+      this.localFolders[this.kind] = this.prefs.localFolder;
+    }
     this.expandedFolders = (this.prefs.expandedFolders && typeof this.prefs.expandedFolders === "object") ? { ...this.prefs.expandedFolders } : {};
     this.favoriteFolder = this.prefs.favoriteFolder || "";
     this.downloadSubfolder = this.prefs.downloadSubfolder || ""; // subfolder under the model root
@@ -432,6 +439,7 @@ class GalleryApp {
       localBase: this.localBase,
       localTag: this.localTag,
       localFolder: this.localFolder,
+      localFolders: this.localFolders || {},
       expandedFolders: this.expandedFolders,
       favoriteFolder: this.favoriteFolder,
       downloadSubfolder: this.downloadSubfolder,
@@ -484,7 +492,13 @@ class GalleryApp {
 
   setKind(kind) {
     if (!KINDS.some((item) => item.id === kind)) return;
+    // Remember each kind's folder separately; restore the target kind's own
+    // selection (or All) instead of dragging another kind's folder along.
+    this.localFolders = this.localFolders || {};
+    this.localFolders[this.kind] = this.localFolder || "";
     this.kind = kind;
+    const saved = this.localFolders[kind];
+    this.localFolder = typeof saved === "string" ? saved : "";
     this.versionIndex = 0;
     this.fileIndex = 0;
     this.selected.model = null;
@@ -492,6 +506,14 @@ class GalleryApp {
     this.persist();
     this.render();
     this.loadView(true);
+  }
+
+  setLocalFolder(path) {
+    this.localFolder = path || "";
+    this.localFolders = this.localFolders || {};
+    this.localFolders[this.kind] = this.localFolder;
+    this.persist();
+    this.render();
   }
 
   refresh(force = false) {
@@ -722,7 +744,7 @@ class GalleryApp {
       if (this.photoBase) add(`Base: ${this.photoBase}`, () => { this.photoBase = ""; this.render(); });
       if (this.hideVideos) add("Hiding videos", () => { this.hideVideos = false; this.persist(); this.render(); });
     } else if (this.view === "local") {
-      if (this.localFolder) add(`Folder: ${this.localFolder}`, () => { this.localFolder = ""; this.persist(); this.render(); });
+      if (this.localFolder) add(`Folder: ${this.localFolder}`, () => this.setLocalFolder(""));
       if (this.localBase) add(`Base: ${this.localBase}`, () => { this.localBase = ""; this.persist(); this.render(); });
       if (this.localTag) add(`Tag: ${this.localTag}`, () => { this.localTag = ""; this.persist(); this.render(); });
     } else if (this.view === "favorites") {
@@ -855,18 +877,10 @@ class GalleryApp {
       }
     }
     const wrap = el("div", "ng-folder-tree");
-    const all = button(`All (${items.length})`, () => {
-      this.localFolder = "";
-      this.persist();
-      this.render();
-    }, this.localFolder ? "ng-folder" : "ng-folder active");
+    const all = button(`All (${items.length})`, () => this.setLocalFolder(""), this.localFolder ? "ng-folder" : "ng-folder active");
     wrap.appendChild(all);
     if (folders.size) {
-      const root = button(`Root (${items.filter((item) => !item.folder).length})`, () => {
-        this.localFolder = "/";
-        this.persist();
-        this.render();
-      }, this.localFolder === "/" ? "ng-folder active" : "ng-folder");
+      const root = button(`Root (${items.filter((item) => !item.folder).length})`, () => this.setLocalFolder("/"), this.localFolder === "/" ? "ng-folder active" : "ng-folder");
       wrap.appendChild(root);
     }
     // Collapsible hierarchical folder tree (fork parity): default collapsed,
@@ -901,11 +915,9 @@ class GalleryApp {
       label.type = "button";
       label.title = path;
       label.addEventListener("click", () => {
-        this.localFolder = path;
         // auto-expand selected folder so its children are visible
         if (hasChildren) this.expandedFolders[path] = true;
-        this.persist();
-        this.render();
+        this.setLocalFolder(path);
       });
       row.append(caret, label);
       wrap.appendChild(row);
@@ -3336,6 +3348,21 @@ class GalleryApp {
   // ---------------------------------------------------------------- filters
 
   filteredLocalItems() {
+    // Heal a folder selection that doesn't exist in this kind (e.g. picked
+    // under LoRAs, then switched to Checkpoints): fall back to All instead
+    // of showing an empty grid. Only heals once the kind's index has loaded
+    // (null = still loading) so a slow scan can't wipe a valid selection.
+    const loaded = Array.isArray(this.localItems[this.kind]);
+    if (loaded && this.localFolder && this.localFolder !== "/") {
+      const wanted = this.localFolder;
+      const exists = this.currentLocalItems().some((item) => item.folder === wanted || String(item.folder || "").startsWith(`${wanted}/`));
+      if (!exists) {
+        this.localFolder = "";
+        this.localFolders = this.localFolders || {};
+        this.localFolders[this.kind] = "";
+        this.persist();
+      }
+    }
     const query = this.query.trim().toLowerCase();
     const folder = this.localFolder === "/" ? "" : this.localFolder;
     return this.currentLocalItems().filter((item) => {
@@ -3396,6 +3423,7 @@ class GalleryApp {
     this.localBase = "";
     this.localTag = "";
     this.localFolder = "";
+    this.localFolders = {};
     this.photoBase = "";
     this.hideInstalled = false;
     this.hideEarlyAccess = false;
