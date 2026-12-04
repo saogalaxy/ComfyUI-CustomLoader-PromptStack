@@ -2479,7 +2479,10 @@ class GalleryApp {
       video.muted = !controls;
       video.loop = true;
       video.playsInline = true;
-      video.preload = "metadata";
+      // "none", not "metadata": hundreds of video cards each opening its
+      // own stream jams the browser connection pool and stalls the whole
+      // tab. The file loads on hover-play / detail view instead.
+      video.preload = "none";
       if (controls) video.controls = true;
       else { video.addEventListener("mouseenter", () => video.play().catch(() => {})); video.addEventListener("mouseleave", () => { video.pause(); video.currentTime = 0; }); }
       return video;
