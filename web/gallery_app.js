@@ -2983,7 +2983,7 @@ class GalleryApp {
       panel.appendChild(el("div", "ng-note", "Prompt library unavailable."));
       return panel;
     }
-    if (!this._miniLib) this._miniLib = { expanded: {}, editId: null, showNew: null, query: "", groups: [], prompts: [], loaded: false };
+    if (!this._miniLib) this._miniLib = { expanded: {}, folder: "", editId: null, showNew: null, query: "", groups: [], prompts: [], loaded: false };
     const state = this._miniLib;
     const bar = el("div", "ng-photo-actions");
     const toggleLabel = state.showLibrary === false ? "Show Prompt Builder" : "Hide Prompt Builder";
@@ -3074,7 +3074,7 @@ class GalleryApp {
         const direct = (state.prompts || []).filter((p) => String(p.group || "") === String(group.id)).length;
         const expand = button(state.expanded[group.id] ? "▾" : "▸", () => { state.expanded[group.id] = !state.expanded[group.id]; this.renderDetail(); }, "ill-folder-expand");
         if (!kids && !direct) expand.style.visibility = "hidden";
-        const select = button(`${group.name} (${direct})`, () => { state.expanded[group.id] = !state.expanded[group.id]; this.renderDetail(); }, "ill-prompt-tree-group");
+        const select = button(`${group.name} (${direct})`, () => { state.folder = group.id; state.expanded[group.id] = !state.expanded[group.id]; this.renderDetail(); }, "ill-prompt-tree-group");
         select.title = groupPath(group);
         const rename = button("✎", () => { state.renameId = state.renameId === group.id ? null : group.id; state.showNew = null; this.renderDetail(); }, "ill-folder-expand");
         rename.title = "Rename group";
@@ -3109,17 +3109,38 @@ class GalleryApp {
     const tags = el("input", "ng-input ng-mini-input");
     tags.type = "text"; tags.placeholder = "Tags, separated by commas";
     tags.value = Array.isArray(existing?.tags) ? existing.tags.join(", ") : "";
+    const group = el("select", "ng-input ng-mini-input");
+    const rootOption = el("option", "", "All (top level)");
+    rootOption.value = "";
+    group.appendChild(rootOption);
+    const groupPath = (item) => {
+      const names = [];
+      const seen = new Set();
+      let current = item;
+      while (current && !seen.has(current.id)) {
+        seen.add(current.id);
+        names.unshift(current.name);
+        current = (state.groups || []).find((g) => g.id === current.parent);
+      }
+      return names.join(" / ");
+    };
+    for (const item of [...(state.groups || [])].sort((a, b) => groupPath(a).localeCompare(groupPath(b)))) {
+      const option = el("option", "", groupPath(item));
+      option.value = item.id;
+      group.appendChild(option);
+    }
+    group.value = existing ? (existing.group || "") : (state.folder || "");
     const status = el("span", "ng-note");
     const row = el("div", "ng-row-save");
     const save = button(existing ? "Save" : "Add", async () => {
       if (!name.value.trim() || !text.value.trim()) { status.textContent = "Name and text are required"; return; }
       const tagList = tags.value.split(",").map((t) => t.trim()).filter(Boolean);
       try {
-        if (existing) await api.postAction({ action: "update_prompt", id: existing.id, name: name.value.trim() || existing.name, text: text.value.trim(), group: existing.group || "", tags: tagList });
+        if (existing) await api.postAction({ action: "update_prompt", id: existing.id, name: name.value.trim() || existing.name, text: text.value.trim(), group: group.value, tags: tagList });
         else {
-          const openGroup = Object.keys(state.expanded || {}).find((id) => state.expanded[id]);
-          await api.postAction({ action: "add_prompt", name: name.value.trim(), text: text.value.trim(), group: openGroup || "", tags: tagList });
+          await api.postAction({ action: "add_prompt", name: name.value.trim(), text: text.value.trim(), group: group.value, tags: tagList });
         }
+        state.folder = group.value || "";
         await api.reloadLibrary?.(true);
         const lib = await api.getLibrary(true);
         state.groups = lib?.groups || []; state.prompts = lib?.prompts || [];
@@ -3129,7 +3150,7 @@ class GalleryApp {
     }, "ng-mini");
     const cancel = button("Cancel", () => { state.editId = null; state.showNew = null; this.renderDetail(); }, "ng-mini");
     row.append(save, cancel, status);
-    form.append(name, text, tags, row);
+    form.append(name, text, tags, group, row);
     if (existing) {
       const del = button("Delete", async () => {
         if (!window.confirm(`Delete saved prompt "${existing.name}"?`)) return;
@@ -3152,7 +3173,7 @@ class GalleryApp {
       if (!name.value.trim()) { status.textContent = "Type a group name"; return; }
       try {
         if (existing) await api.postAction({ action: "rename_group", id: existing.id, name: name.value.trim() });
-        else await api.postAction({ action: "add_group", name: name.value.trim(), parent: "" });
+        else await api.postAction({ action: "add_group", name: name.value.trim(), parent: state.folder || "" });
         await api.reloadLibrary?.(true);
         const lib = await api.getLibrary(true);
         state.groups = lib?.groups || []; state.prompts = lib?.prompts || [];

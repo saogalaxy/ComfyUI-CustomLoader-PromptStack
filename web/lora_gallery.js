@@ -147,7 +147,7 @@ function ensureStyle() {
     .ill-prompt-form-host { padding:6px; border-bottom:1px solid #303a47; }
     .ill-prompt-form-host:empty { display:none; }
     .ill-prompt-edit-form { display:flex; flex-direction:column; gap:4px; min-width:0; }
-    .ill-prompt-edit-form input[type="text"], .ill-prompt-edit-form textarea { width:100%; min-width:0; box-sizing:border-box; padding:4px 6px; font-size:10px; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; }
+    .ill-prompt-edit-form input[type="text"], .ill-prompt-edit-form textarea, .ill-prompt-edit-form select { width:100%; min-width:0; box-sizing:border-box; padding:4px 6px; font-size:10px; background:#171a1f; color:#e4e8ee; border:1px solid #3a4452; border-radius:4px; }
     .ill-prompt-edit-form textarea { min-height:44px; resize:vertical; }
     .ill-save-status { font-size:10px; color:#9c9; flex-basis:100%; word-break:break-word; }
     .ill-row-actions { display:flex; flex-direction:column; gap:3px; }
@@ -1661,6 +1661,7 @@ async function loadCompactPromptLibrary(node, force = false) {
       prompts: Array.isArray(library?.prompts) ? library.prompts : [],
     };
     ui.promptStatus.textContent = `${ui.promptLibrary.prompts.length} saved prompts`;
+    ui.promptLibraryLoaded = true;
     renderCompactPromptTree(node);
   } catch (error) {
     ui.promptStatus.textContent = `Could not load prompt library: ${String(error?.message || error)}`;
@@ -1746,6 +1747,7 @@ function renderCompactPromptTree(node) {
       expand.className = "ill-folder-expand";
       if (!children && !directCount) expand.style.visibility = "hidden";
       const select = actionButton(`${group.name} (${directCount})`, () => {
+        ui.promptFolder = group.id;
         ui.promptExpandedGroups[group.id] = !ui.promptExpandedGroups[group.id];
         renderCompactPromptTree(node);
       });
@@ -1810,6 +1812,7 @@ function openPromptEditor(node, host, prompt, reload) {
   tags.type = "text";
   tags.value = Array.isArray(prompt.tags) ? prompt.tags.join(", ") : "";
   tags.placeholder = "Tags, separated by commas";
+  const group = promptGroupSelect(node, prompt.group);
   const row = document.createElement("div");
   row.className = "ill-row-save";
   const save = actionButton("Save", async () => {
@@ -1819,7 +1822,7 @@ function openPromptEditor(node, host, prompt, reload) {
       id: prompt.id,
       name: name.value.trim() || prompt.name,
       text: text.value.trim(),
-      group: prompt.group || "",
+      group: group.value,
       tags: tagList,
     });
     await reload();
@@ -1831,7 +1834,7 @@ function openPromptEditor(node, host, prompt, reload) {
     await reload();
   });
   row.append(save, cancel, del);
-  form.append(name, text, tags, row);
+  form.append(name, text, tags, group, row);
   host.replaceChildren(form);
 }
 
@@ -1853,11 +1856,48 @@ function openPromptBrowser(node) {
   if (ui && !ui.promptBrowserOpen) toggleCompactPromptBrowser(node);
 }
 
+// Group picker for the prompt forms: "All" plus every group by full path.
+function promptGroupSelect(node, selected) {
+  const library = node.__illGallery?.promptLibrary || { groups: [] };
+  const path = (group) => {
+    const names = [];
+    const seen = new Set();
+    let current = group;
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      names.unshift(current.name);
+      current = library.groups.find((item) => item.id === current.parent);
+    }
+    return names.join(" / ");
+  };
+  const select = document.createElement("select");
+  const root = document.createElement("option");
+  root.value = "";
+  root.textContent = "All (top level)";
+  select.appendChild(root);
+  const ordered = [...library.groups].sort((a, b) => path(a).localeCompare(path(b)));
+  for (const group of ordered) {
+    const option = document.createElement("option");
+    option.value = group.id;
+    option.textContent = path(group);
+    select.appendChild(option);
+  }
+  select.value = selected || "";
+  return select;
+}
+
 function openNewPromptForm(node) {
   const ui = node.__illGallery;
   const host = ensurePromptFormHost(node);
   if (!host) return;
   openPromptBrowser(node);
+  // The group picker needs the library; if it hasn't loaded yet, fetch it
+  // first instead of showing an empty "All" list.
+  if (!ui.promptLibraryLoaded) {
+    host.replaceChildren();
+    loadCompactPromptLibrary(node, true).then(() => openNewPromptForm(node)).catch(() => {});
+    return;
+  }
   const done = () => { host.replaceChildren(); return loadCompactPromptLibrary(node, true); };
   const form = document.createElement("div");
   form.className = "ill-prompt-edit-form";
@@ -1869,6 +1909,7 @@ function openNewPromptForm(node) {
   const tags = document.createElement("input");
   tags.type = "text";
   tags.placeholder = "Tags, separated by commas";
+  const group = promptGroupSelect(node, ui.promptFolder);
   const row = document.createElement("div");
   row.className = "ill-row-save";
   const save = actionButton("Save", async () => {
@@ -1880,14 +1921,16 @@ function openNewPromptForm(node) {
       action: "add_prompt",
       name: name.value.trim(),
       text: text.value.trim(),
-      group: "",
+      group: group.value,
       tags: tags.value.split(",").map((t) => t.trim()).filter(Boolean),
     });
+    ui.promptFolder = group.value || "";
+    if (group.value) ui.promptExpandedGroups[group.value] = true;
     await done();
   });
   const cancel = actionButton("Cancel", () => host.replaceChildren());
   row.append(save, cancel);
-  form.append(name, text, tags, row);
+  form.append(name, text, tags, group, row);
   host.replaceChildren(form);
   try { name.focus(); } catch { /* focus is best-effort */ }
 }
@@ -1910,7 +1953,7 @@ function openNewGroupForm(node) {
       ui.promptStatus.textContent = "Group name is required";
       return;
     }
-    await window.__illPromptStackAPI?.postAction?.({ action: "add_group", name: name.value.trim(), parent: "" });
+    await window.__illPromptStackAPI?.postAction?.({ action: "add_group", name: name.value.trim(), parent: ui.promptFolder || "" });
     await done();
   });
   const cancel = actionButton("Cancel", () => host.replaceChildren());
@@ -2122,7 +2165,9 @@ function attachGallery(node) {
     promptBrowserOpen: false,
     promptQuery: "",
     promptLibrary: { groups: [], prompts: [] },
+    promptLibraryLoaded: false,
     promptExpandedGroups: {},
+    promptFolder: "",
     combined,
     launcherPromptStack,
     overlay: null,
