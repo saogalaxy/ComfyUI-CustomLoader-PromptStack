@@ -677,14 +677,33 @@ async def local_api(request: web.Request) -> web.Response:
     kind = _folder_kind(request.query.get("kind") or "loras")
     try:
         names = folder_paths.get_filename_list(kind)
-        items = []
+        # Dedupe: the gallery download dir may also be reachable through another
+        # registered root (e.g. a junction folder), so the same physical file can
+        # appear twice under two names. Prefer the entry that does NOT live inside
+        # the gallery download dir (that name is what workflows/stacks reference).
+        gallery_dirs = []
+        try:
+            for v in (_load_config().get("download_dirs") or {}).values():
+                v = str(v or "").strip()
+                if v:
+                    gallery_dirs.append(os.path.normcase(os.path.abspath(os.path.expanduser(v))))
+        except Exception:
+            gallery_dirs = []
+
+        def _in_gallery_dir(p: str) -> bool:
+            if not p or not gallery_dirs:
+                return False
+            np = os.path.normcase(os.path.abspath(p))
+            return any(np == g or np.startswith(g + os.sep) for g in gallery_dirs)
+
+        merged: dict[str, tuple[int, dict[str, Any]]] = {}
         for name in names:
             path = resolve_model_path(kind, name)
             info = read_sidecar_info(path) if path else {}
             identity = _local_identity(path) if path else {"model_id": "", "version_id": "", "creator": ""}
             preview = find_preview_path(path) if path else None
             norm = str(name).replace("\\", "/")
-            items.append({
+            item = {
                 "name": norm,
                 "label": os.path.splitext(os.path.basename(norm))[0],
                 "folder": os.path.dirname(norm),
@@ -699,8 +718,17 @@ async def local_api(request: web.Request) -> web.Response:
                 "description": info.get("description") or "",
                 "preview_url": f"/illustrious/preview?kind={kind}&name={urllib.parse.quote(norm)}" if preview else "",
                 **identity,
-            })
-        return web.json_response({"success": True, "items": items})
+            }
+            abs_path = item.get("abs_path") or ""
+            try:
+                key = os.path.normcase(os.path.realpath(os.path.abspath(abs_path))) if abs_path else norm
+            except Exception:
+                key = norm
+            rank = 1 if _in_gallery_dir(abs_path) else 0
+            existing = merged.get(key)
+            if existing is None or rank < existing[0]:
+                merged[key] = (rank, item)
+        return web.json_response({"success": True, "items": [entry for _, entry in merged.values()]})
     except Exception as exc:
         return web.json_response({"success": False, "error": str(exc), "items": []}, status=500)
 
